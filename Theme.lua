@@ -438,10 +438,24 @@ function Theme:CreateButton(parent, label, width, height)
     return button
 end
 
---- Shows a tooltip with a title and optional wrapped body lines.
-function Theme:ShowTooltip(owner, title, ...)
+--- Whether MageButler's tooltips may show right now.
+---
+--- With "Tooltips" switched off on the Appearance page they stay hidden, but
+--- holding Shift brings them back while it is held, so what the orb and its
+--- buttons do is never out of reach altogether.
+---
+--- This covers what is shown in play: the orb, its status lights, the menu,
+--- the submenus, Buff Watch's list, the announce offer and the Fill Trade
+--- button. The settings window's own help keeps showing whatever this says,
+--- because that help is the only place most of its options are explained.
+function Theme:TooltipsAllowed()
+    if not MB.db or MB.db.appearance.tooltips ~= false then return true end
+    return IsShiftKeyDown() and true or false
+end
+
+local function ShowTooltipNow(owner, title, ...)
     GameTooltip:SetOwner(owner, "ANCHOR_RIGHT")
-    local r, g, b = self:Accent()
+    local r, g, b = Theme:Accent()
     GameTooltip:AddLine(title, r, g, b)
     for i = 1, select("#", ...) do
         local line = select(i, ...)
@@ -452,6 +466,14 @@ function Theme:ShowTooltip(owner, title, ...)
     GameTooltip:Show()
 end
 
+--- Shows a tooltip with a title and optional wrapped body lines, unless the
+--- player has switched tooltips off.
+function Theme:ShowTooltip(owner, title, ...)
+    if not self:TooltipsAllowed() then return end
+    ShowTooltipNow(owner, title, ...)
+end
+
+
 --- One tooltip line in a colour from the palette ("text" when none is named).
 function Theme:TipLine(tooltip, text, colorName, wrap)
     local r, g, b = self:Color(colorName or "text")
@@ -461,7 +483,7 @@ end
 function Theme:AttachTooltip(frame, title, body)
     if not title then return end
     frame:HookScript("OnEnter", function(self)
-        Theme:ShowTooltip(self, title, body)
+        ShowTooltipNow(self, title, body)   -- settings help: always shown
     end)
     frame:HookScript("OnLeave", function()
         GameTooltip:Hide()
@@ -499,6 +521,9 @@ function Theme:RoundTooltip(frame, build)
         end
         local inside = CursorInCircle(self)
         if inside and not self.mbTooltip then
+            -- Checked every frame while hovered, so pressing Shift over the
+            -- orb with tooltips off brings its tooltip up there and then.
+            if not Theme:TooltipsAllowed() then return end
             self.mbTooltip = true
             build(self)
         elseif not inside and self.mbTooltip then

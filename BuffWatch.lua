@@ -1055,6 +1055,7 @@ end
 -- Player list: fixed secure unit buttons, usable in combat
 -------------------------------------------------------------------------------
 local function UnitTooltip(self)
+    if not Theme:TooltipsAllowed() then return end
     local record = RecordFor(self.unit)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
     local r, g, b = StatusColor(record)

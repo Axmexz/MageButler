@@ -1030,7 +1030,7 @@ end
 -- looks like, and the shape of the menu is the largest part of that; two
 -- pages meant choosing between them first.
 --
--- It ends near -452 of the page's 504. A preview of the arrangement sat
+-- It ends near -486 of the page's 504. A preview of the arrangement sat
 -- under that for a day and was taken out: drawn at a fifth of its size it
 -- said little the names did not, and it cost the whole window 104 pixels of
 -- height to carry.
@@ -1063,6 +1063,15 @@ builders.appearance = function(page)
         function(value) return math.floor(value * 100 + 0.5) .. "%" end,
         Field("appearance", appearance, "panelAlpha"))
 
+    Slider(page, COLUMN, -66, 200, "Close the menu after",
+        "Shuts the menu by itself once this many seconds pass with the pointer off it. Resting on the orb, a button or an open list starts the count again. Never closes it during a fight.",
+        0, 30, 1,
+        function(value)
+            value = math.floor(value + 0.5)
+            return value == 0 and "Never" or (value .. "s")
+        end,
+        Field("appearance", appearance, "autoClose"))
+
     Checkbox(page, 0, -112, "Orb glow", "A soft halo behind the orb while something needs your attention: players to buff, or supplies running short. Dark when all is well.",
         Field("appearance", appearance, "glow"))
     Checkbox(page, COLUMN, -112, "Status animations",
@@ -1088,30 +1097,34 @@ builders.appearance = function(page)
         strataOptions,
         Field("appearance", appearance, "strata"))
 
-    Header(page, -186, "Menu Layout")
+    Checkbox(page, 0, -180, "Tooltips",
+        "Shows what the orb, its buttons, its status lights and Buff Watch's list do when you rest the pointer on them. Switched off, holding Shift still shows them. The help in this window is always shown.",
+        Field("appearance", appearance, "tooltips"))
 
-    Label(page, 0, -220, "Arrangement", 12, nil, 114)
-    Dropdown(page, 120, -216, 170, "Arrangement", ARRANGEMENT_HELP,
+    Header(page, -218, "Menu Layout")
+
+    Label(page, 0, -252, "Arrangement", 12, nil, 114)
+    Dropdown(page, 120, -248, 170, "Arrangement", ARRANGEMENT_HELP,
         PresetOptions(), RadialField("preset"))
 
-    Label(page, 0, -250, "Button shape", 12, nil, 114)
-    Dropdown(page, 120, -246, 110, "Button shape", SHAPE_HELP,
+    Label(page, 0, -282, "Button shape", 12, nil, 114)
+    Dropdown(page, 120, -278, 110, "Button shape", SHAPE_HELP,
         SHAPE_OPTIONS, RadialField("buttonShape"))
 
-    Label(page, 0, -280, "Opens towards", 12, nil, 114)
-    Dropdown(page, 120, -276, 110, "Opens towards",
+    Label(page, 0, -312, "Opens towards", 12, nil, 114)
+    Dropdown(page, 120, -308, 110, "Opens towards",
         "Which way a toolbar or side panel runs from the orb. Arrangements that sit around the orb ignore this.",
         { { "down", "Down" }, { "up", "Up" }, { "right", "Right" }, { "left", "Left" } },
         RadialField("direction"))
 
-    Slider(page, 0, -312, 200, "Gap across", "Space between buttons side to side. On the arrangements that sit around the orb it widens the ring across.", 0, 40, 1, whole,
+    Slider(page, 0, -344, 200, "Gap across", "Space between buttons side to side. On the arrangements that sit around the orb it widens the ring across.", 0, 40, 1, whole,
         RadialField("gapX"))
-    Slider(page, COLUMN, -312, 200, "Gap down", "Space between rows. On the arrangements that sit around the orb it widens the ring downwards, so the two together can make it oval.", 0, 40, 1, whole,
+    Slider(page, COLUMN, -344, 200, "Gap down", "Space between rows. On the arrangements that sit around the orb it widens the ring downwards, so the two together can make it oval.", 0, 40, 1, whole,
         RadialField("gapY"))
-    Slider(page, 0, -358, 200, "Grid columns", "How many across the Compact Grid uses.", 1, 6, 1, whole,
+    Slider(page, 0, -390, 200, "Grid columns", "How many across the Compact Grid uses.", 1, 6, 1, whole,
         RadialField("columns"))
 
-    Note(page, -404, "Classic Radial keeps its own radius and button size on the Radial Menu page, and stays round whatever shape is set here. The other arrangements take the button size from that page and the gaps from this one; a single row or column has only the one gap to give. Near a screen edge an arrangement is mirrored onto whichever side has room.")
+    Note(page, -436, "Classic Radial keeps its own radius and button size on the Radial Menu page, and stays round whatever shape is set here. The other arrangements take the button size from that page and the gaps from this one; a single row or column has only the one gap to give. Near a screen edge an arrangement is mirrored onto whichever side has room.")
 end
 
 -------------------------------------------------------------------------------

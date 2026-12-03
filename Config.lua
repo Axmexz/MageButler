@@ -157,6 +157,8 @@ Config.defaults = {
         pipClicks = true,          -- the two status lights on the orb take clicks
         glow = true,
         statusAnimations = true,
+        autoClose = 0,             -- seconds before the menu closes by itself; 0 is never
+        tooltips = true,           -- MageButler's own tooltips in play; Shift shows them anyway
     },
     keybinds = {},
 }
@@ -263,6 +265,7 @@ local function Sanitise(profile, defaults)
     Clamp(profile.radial, "gapY", 0, 40, defaults.radial.gapY)
     Clamp(profile.radial, "columns", 1, 6, defaults.radial.columns)
     Clamp(profile.appearance, "panelAlpha", 0.5, 1, defaults.appearance.panelAlpha)
+    Clamp(profile.appearance, "autoClose", 0, 30, defaults.appearance.autoClose)
     for _, name in ipairs({ "buffwatch", "readiness" }) do
         local section = profile[name]
         if type(section.x) ~= "number" or type(section.y) ~= "number" then

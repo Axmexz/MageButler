@@ -289,9 +289,61 @@ local function CreateMenu()
         -- policy here for the same reason.
         if not InCombatLockdown() then Radial:Layout() end
         Radial:RefreshVisuals()
+        Radial:StartAutoClose()
     end)
 
     Radial.menu = menu
+end
+
+-------------------------------------------------------------------------------
+-- Closing by itself
+--
+-- With "Close the menu after" set, the menu shuts once that many seconds have
+-- passed with the pointer off it. Resting the pointer on the orb, a button or
+-- an open submenu starts the count again, so it never closes under someone
+-- reading a tooltip.
+--
+-- Polled on a short timer rather than OnUpdate: a quarter of a second is
+-- plenty for a setting counted in whole seconds, and it means the harness,
+-- which drives timers but not frame updates, can check it.
+--
+-- Never in combat. The menu is the orb's child, so hiding it from here is
+-- protected work; in a fight the count simply waits, and the player still
+-- has the orb's own click to close it.
+-------------------------------------------------------------------------------
+local TICK = 0.25
+local closeRun = 0    -- each opening gets its own run; an older one stops
+
+local function PointerOnMenu()
+    if orb:IsMouseOver() then return true end
+    for _, button in pairs(buttons) do
+        if button:IsShown() and button:IsMouseOver() then return true end
+    end
+    for _, sub in pairs(subs) do
+        if sub:IsShown() and sub:IsMouseOver() then return true end
+    end
+    return false
+end
+
+function Radial:StartAutoClose()
+    closeRun = closeRun + 1
+    local run, idle = closeRun, 0
+    local function Tick()
+        if run ~= closeRun or not menu:IsShown() then return end
+        local seconds = MB.db.appearance.autoClose or 0
+        if seconds <= 0 then return end
+        if PointerOnMenu() then
+            idle = 0
+        else
+            idle = idle + TICK
+        end
+        if idle >= seconds and not InCombatLockdown() then
+            menu:Hide()
+            return
+        end
+        C_Timer.After(TICK, Tick)
+    end
+    if (MB.db.appearance.autoClose or 0) > 0 then C_Timer.After(TICK, Tick) end
 end
 
 local ButtonTooltip
@@ -400,7 +452,7 @@ local function CreateRow(sub, index)
     Theme:UseAccent(highlight, "SetVertexColor", 0.2)
 
     row:HookScript("OnEnter", function(self)
-        if not self.spellID then return end
+        if not self.spellID or not Theme:TooltipsAllowed() then return end
         GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
         GameTooltip:SetSpellByID(self.spellID)
         GameTooltip:Show()
@@ -503,6 +555,7 @@ local function AddHint(text)
 end
 
 ButtonTooltip = function(button)
+    if not Theme:TooltipsAllowed() then return end
     local key = button.key
     local r, g, b = Theme:Accent()
     GameTooltip:SetOwner(button, "ANCHOR_RIGHT")

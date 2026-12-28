@@ -151,7 +151,7 @@ Config.defaults = {
         startText = "Opening a portal to {portal}.",
     },
     appearance = {
-        accent = "arcane",
+        theme = "Mage",            -- colour theme, one of Style.THEMES
         strata = "MEDIUM",     -- which layer of the interface the addon draws on
         panelAlpha = 0.92,
         pipClicks = true,          -- the two status lights on the orb take clicks
@@ -325,7 +325,7 @@ end
 --- default exactly, so a figure the player chose is left alone. A boolean
 --- cannot say whether it holds a choice or the old default, so it is
 --- cleared outright, as "Accept lower ranks" was.
-local SCHEMA = 2
+local SCHEMA = 3
 
 local function Remaster(profile)
     if profile.schema == SCHEMA then return end
@@ -349,6 +349,16 @@ local function Remaster(profile)
         if type(profile.conjuring) == "table" then
             if profile.conjuring.waterTarget == 40 then profile.conjuring.waterTarget = nil end
             if profile.conjuring.foodTarget == 20 then profile.conjuring.foodTarget = nil end
+        end
+    end
+
+    if before < 3 then
+        -- Three accent colours became ten colour themes: the nearest of them.
+        local look = profile.appearance
+        if type(look) == "table" then
+            local nearest = { violet = "Purple", frost = "Grey" }
+            look.theme = nearest[look.accent] or look.theme
+            look.accent = nil
         end
     end
 

@@ -1,53 +1,44 @@
 -- MageButler - Copyright (c) 2026 Padre Pidisc. All rights reserved. See LICENSE.txt.
 -- MageButler: visual styling shared by every frame.
--- Midnight navy panels and an accent colour of the player's choosing.
+-- The surfaces and their colour themes are in Style.lua.
 
 local _, MB = ...
 local Theme = MB:NewModule("Theme")
+local Style = MB.Style
 
-local WHITE = "Interface\\Buttons\\WHITE8X8"
 local FONT = _G.STANDARD_TEXT_FONT or "Fonts\\FRIZQT__.TTF"
 
 Theme.colors = {
-    bg = { 0.027, 0.063, 0.118 },
-    panel = { 0.047, 0.086, 0.165 },
-    raised = { 0.078, 0.137, 0.259 },
-    border = { 0.263, 0.345, 0.573 },
-    text = { 0.878, 0.918, 1.000 },
-    dim = { 0.560, 0.630, 0.790 },
+    -- The first six are the colour theme's own tables and change with it.
+    bg = Style.COLORS.window,
+    panel = Style.COLORS.card,
+    raised = Style.COLORS.control,
+    border = Style.COLORS.edge,
+    text = Style.COLORS.text,
+    dim = Style.COLORS.dim,
+    ink = { 0.043, 0.063, 0.125 },     -- the dark gap around an icon, and behind a count
     gold = { 1.000, 0.820, 0.000 },
-    purple = { 0.420, 0.360, 0.800 },
-    ok = { 0.350, 0.900, 0.550 },
-    warn = { 1.000, 0.750, 0.250 },
-    bad = { 1.000, 0.350, 0.350 },
-    off = { 0.400, 0.440, 0.540 },
+    ok = { 0.290, 0.870, 0.502 },
+    warn = { 1.000, 0.698, 0.200 },
+    bad = { 1.000, 0.380, 0.380 },
+    off = { 0.440, 0.480, 0.570 },
 }
-
-Theme.accents = {
-    arcane = { 0.369, 0.843, 1.000 },
-    violet = { 0.718, 0.612, 1.000 },
-    frost = { 0.780, 0.930, 1.000 },
-}
-Theme.accentOrder = { "arcane", "violet", "frost" }
-Theme.accentNames = { arcane = "Arcane Cyan", violet = "Violet", frost = "Frost" }
 
 Theme.icons = {
-    ok = "Interface\\RaidFrame\\ReadyCheck-Ready",
-    info = "Interface\\RaidFrame\\ReadyCheck-Waiting",
-    warn = "Interface\\RaidFrame\\ReadyCheck-Waiting",
-    bad = "Interface\\RaidFrame\\ReadyCheck-NotReady",
+    ok = MB.MEDIA .. "sign-ok.tga",
+    info = MB.MEDIA .. "sign-info.tga",
+    warn = MB.MEDIA .. "sign-warn.tga",
+    bad = MB.MEDIA .. "sign-bad.tga",
 }
 
 local accentUsers = {}
-local panels = {}
 local pips = {}
 
 -------------------------------------------------------------------------------
 -- Colours
 -------------------------------------------------------------------------------
 function Theme:Accent()
-    local key = MB.db and MB.db.appearance.accent
-    local colour = self.accents[key] or self.accents.arcane
+    local colour = Style.COLORS.accent
     return colour[1], colour[2], colour[3]
 end
 
@@ -156,16 +147,12 @@ function Theme:UseAccent(object, method, alpha)
 end
 
 function Theme:Refresh()
+    local db = MB.db and MB.db.appearance
+    if db then Style:Apply(db.theme, db.panelAlpha) end
     local r, g, b = self:Accent()
     for i = 1, #accentUsers do
         local user = accentUsers[i]
         user[1][user[2]](user[1], r, g, b, user[3])
-    end
-    local alpha = MB.db and MB.db.appearance.panelAlpha or 0.92
-    for i = 1, #panels do
-        local panel = panels[i]
-        local cr, cg, cb = self:Color(panel.mbColor)
-        panel:SetBackdropColor(cr, cg, cb, panel.mbSolid and 1 or alpha)
     end
     self:RefreshStrata()
 end
@@ -180,7 +167,7 @@ function Theme:Text(parent, size, layer, flags)
         text:SetFontObject(GameFontHighlightSmall)
     end
     text:SetTextColor(self:Color("text"))
-    text:SetShadowColor(0, 0, 0, 0.9)
+    text:SetShadowColor(0, 0, 0, 1)
     text:SetShadowOffset(1, -1)
     return text
 end
@@ -202,41 +189,32 @@ function Theme:Fancy(text, size)
     return text
 end
 
---- Applies the panel backdrop. colorName: "bg", "panel" or "raised".
-function Theme:SkinPanel(frame, colorName, solid)
-    frame:SetBackdrop({
-        bgFile = WHITE,
-        edgeFile = "Interface\\Tooltips\\UI-Tooltip-Border",
-        edgeSize = 14,
-        insets = { left = 3, right = 3, top = 3, bottom = 3 },
-    })
-    frame.mbColor = colorName or "bg"
-    frame.mbSolid = solid
-    local r, g, b = self:Color(frame.mbColor)
-    local alpha = MB.db and MB.db.appearance.panelAlpha or 0.92
-    frame:SetBackdropColor(r, g, b, solid and 1 or alpha)
-    frame:SetBackdropBorderColor(self:Color("border"))
-    panels[#panels + 1] = frame
-    return frame
+--- A panel that floats over the game: dark, rounded, with a thin edge.
+function Theme:CreatePanel(name, parent)
+    return Style:Paint(CreateFrame("Frame", name, parent or UIParent), "panel")
 end
 
-function Theme:CreatePanel(name, parent, colorName, solid)
-    local frame = CreateFrame("Frame", name, parent or UIParent, "BackdropTemplate")
-    return self:SkinPanel(frame, colorName, solid)
+--- What makes a flat disc look round: light from the upper left on `icon`, and
+--- a small shadow under the frame. The ring carries the same light in its art.
+local function Light(frame, inset)
+    frame.drop = frame:CreateTexture(nil, "BACKGROUND", nil, -3)
+    frame.drop:SetTexture(MB.MEDIA .. "Drop.tga")
+    frame.drop:SetPoint("TOPLEFT", -3, 0)
+    frame.drop:SetPoint("BOTTOMRIGHT", 7, -9)
+    frame.drop:SetAlpha(0.6)
+    frame.gloss = frame:CreateTexture(nil, "ARTWORK", nil, 2)
+    frame.gloss:SetTexture(MB.MEDIA .. "Gloss.tga")
+    frame.gloss:SetPoint("TOPLEFT", inset, -inset)
+    frame.gloss:SetPoint("BOTTOMRIGHT", -inset, inset)
 end
 
---- A flat 1px-bordered box for inputs, rows and list items.
-function Theme:SkinBox(frame, colorName)
-    frame:SetBackdrop({
-        bgFile = WHITE,
-        edgeFile = WHITE,
-        edgeSize = 1,
-    })
-    local r, g, b = self:Color(colorName or "panel")
-    frame:SetBackdropColor(r, g, b, 0.95)
-    local br, bg, bb = self:Color("border")
-    frame:SetBackdropBorderColor(br, bg, bb, 0.9)
-    return frame
+function Theme:LightOrb(orb)
+    Light(orb, 3)
+end
+
+local function ShapeLight(frame, square)
+    frame.drop:SetTexture(MB.MEDIA .. (square and "SquareDrop.tga" or "Drop.tga"))
+    frame.gloss:SetTexture(MB.MEDIA .. (square and "SquareGloss.tga" or "Gloss.tga"))
 end
 
 --- Round button artwork: disc, circular icon, accent ring and a hover glow.
@@ -246,7 +224,7 @@ function Theme:SkinRound(button)
     button.bg = button:CreateTexture(nil, "BACKGROUND")
     button.bg:SetTexture(media .. "Circle.tga")
     button.bg:SetAllPoints()
-    button.bg:SetVertexColor(self:Color("raised"))
+    button.bg:SetVertexColor(self:Color("ink"))
 
     button.icon = button:CreateTexture(nil, "ARTWORK")
     button.icon:SetPoint("TOPLEFT", 4, -4)
@@ -261,6 +239,8 @@ function Theme:SkinRound(button)
         button.mask = mask
     end
 
+    Light(button, 4)
+
     button.ring = button:CreateTexture(nil, "OVERLAY")
     button.ring:SetTexture(media .. "Ring.tga")
     button.ring:SetPoint("TOPLEFT", -1, 1)
@@ -270,9 +250,9 @@ function Theme:SkinRound(button)
     button.glow = button:CreateTexture(nil, "HIGHLIGHT")
     button.glow:SetTexture(media .. "Glow.tga")
     button.glow:SetBlendMode("ADD")
-    button.glow:SetPoint("TOPLEFT", -9, 9)
-    button.glow:SetPoint("BOTTOMRIGHT", 9, -9)
-    self:UseAccent(button.glow, "SetVertexColor", 0.55)
+    button.glow:SetPoint("TOPLEFT", -7, 7)
+    button.glow:SetPoint("BOTTOMRIGHT", 7, -7)
+    self:UseAccent(button.glow, "SetVertexColor", 0.45)
 
     -- What shape it is now, so SetShape knows there is nothing to do and does
     -- not add a second mask on top of this one.
@@ -305,6 +285,7 @@ function Theme:SetShape(button, shape)
 
     button.bg:SetTexture(media .. (square and "Square.tga" or "Circle.tga"))
     button.ring:SetTexture(media .. (square and "SquareRing.tga" or "Ring.tga"))
+    ShapeLight(button, square)
 
     -- The mask may legitimately not exist: SkinRound only makes one where the
     -- client offers CreateMaskTexture.
@@ -348,6 +329,7 @@ function Theme:SetOrbShape(orb, shape)
     orb.core:SetTexture(media .. (square and "SquareOrb.tga" or "Orb.tga"))
     local ring = media .. (square and "SquareRing.tga" or "Ring.tga")
     orb.ring:SetTexture(ring)
+    ShapeLight(orb, square)
     if orb.wave then orb.wave:SetTexture(ring) end
 
     local mask = orb.mask
@@ -364,19 +346,19 @@ end
 --- dot in it. `point` is the corner of the orb it sits on.
 function Theme:CreatePip(orb, point, x, y)
     local pip = CreateFrame("Button", nil, orb)
-    pip:SetSize(16, 16)
+    pip:SetSize(14, 14)
     pip:SetPoint("CENTER", orb, point, x, y)
     pip:SetFrameLevel(orb:GetFrameLevel() + 5)
 
     pip.rim = pip:CreateTexture(nil, "BACKGROUND")
     pip.rim:SetTexture(MB.MEDIA .. "Circle.tga")
     pip.rim:SetAllPoints()
-    pip.rim:SetVertexColor(0.02, 0.04, 0.09)
+    pip.rim:SetVertexColor(Theme:Color("ink"))
 
     pip.dot = pip:CreateTexture(nil, "ARTWORK")
     pip.dot:SetTexture(MB.MEDIA .. "Circle.tga")
-    pip.dot:SetPoint("TOPLEFT", 3, -3)
-    pip.dot:SetPoint("BOTTOMRIGHT", -3, 3)
+    pip.dot:SetPoint("TOPLEFT", 2.5, -2.5)
+    pip.dot:SetPoint("BOTTOMRIGHT", -2.5, 2.5)
     pips[#pips + 1] = pip
     pip.combatKey = "pip" .. #pips
     return pip
@@ -406,35 +388,21 @@ function Theme:RefreshPips()
     end)
 end
 
---- A themed text button for panels.
-function Theme:CreateButton(parent, label, width, height)
-    local button = CreateFrame("Button", nil, parent, "BackdropTemplate")
-    button:SetSize(width or 110, height or 22)
-    self:SkinBox(button, "raised")
+--- A text button. primary: the one that matters most where it stands.
+function Theme:CreateButton(parent, label, width, height, primary)
+    local button = CreateFrame("Button", nil, parent)
+    button:SetSize(width or 110, height or 24)
+    Style:Paint(button, primary and "primary" or "control")
+    Style:Highlight(button, 6, 0.1)
 
-    button.label = self:Text(button, 11)
-    button.label:SetPoint("CENTER")
+    button.label = self:Text(button, 12)
+    button.label:SetPoint("CENTER", 0, -0.5)
+    button.label:SetTextColor(1, 1, 1)
+    button.label:SetShadowColor(0, 0, 0, 0)
     button.label:SetText(label or "")
 
-    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
-    highlight:SetTexture(WHITE)
-    highlight:SetPoint("TOPLEFT", 1, -1)
-    highlight:SetPoint("BOTTOMRIGHT", -1, 1)
-    highlight:SetBlendMode("ADD")
-    self:UseAccent(highlight, "SetVertexColor", 0.18)
-
-    button:SetScript("OnMouseDown", function(self)
-        if self:IsEnabled() then self.label:SetPoint("CENTER", 1, -1) end
-    end)
-    button:SetScript("OnMouseUp", function(self)
-        self.label:SetPoint("CENTER", 0, 0)
-    end)
-    button:SetScript("OnDisable", function(self)
-        self.label:SetTextColor(Theme:Color("off"))
-    end)
-    button:SetScript("OnEnable", function(self)
-        self.label:SetTextColor(Theme:Color("text"))
-    end)
+    button:SetScript("OnDisable", function(self) self:SetAlpha(0.45) end)
+    button:SetScript("OnEnable", function(self) self:SetAlpha(1) end)
     return button
 end
 
@@ -720,7 +688,7 @@ function Theme:SetBreath(region, mode, hide)
         group.scale = group:CreateAnimation("Scale")
         if group.scale.SetScaleFrom then
             group.scale:SetScaleFrom(0.85, 0.85)
-            group.scale:SetScaleTo(1.3, 1.3)
+            group.scale:SetScaleTo(1.15, 1.15)
         end
         group.scale:SetSmoothing("IN_OUT")
         group.scale:SetDuration(BEAT / 2)
@@ -756,7 +724,7 @@ function Theme:SetWave(region, mode)
         group.scale = group:CreateAnimation("Scale")
         if group.scale.SetScaleFrom then
             group.scale:SetScaleFrom(1, 1)
-            group.scale:SetScaleTo(2.2, 2.2)
+            group.scale:SetScaleTo(1.45, 1.45)
         end
         group.scale:SetSmoothing("OUT")
         group.scale:SetDuration(BEAT)
@@ -767,10 +735,10 @@ function Theme:SetWave(region, mode)
         local rise = BEAT * 0.2
         group.fadeIn = group:CreateAnimation("Alpha")
         group.fadeIn:SetFromAlpha(0)
-        group.fadeIn:SetToAlpha(0.7)
+        group.fadeIn:SetToAlpha(0.4)
         group.fadeIn:SetDuration(rise)
         group.alpha = group:CreateAnimation("Alpha")
-        group.alpha:SetFromAlpha(0.7)
+        group.alpha:SetFromAlpha(0.4)
         group.alpha:SetToAlpha(0)
         group.alpha:SetStartDelay(rise)
         group.alpha:SetDuration(BEAT - rise)
@@ -792,6 +760,54 @@ function Theme:PulseForState(state)
     if state == "none" then return "fast" end
     if state == "low" then return "slow" end
     return nil
+end
+
+--- The buttons of the menu fly out of the orb to their places, one shortly
+--- after the other, growing as they go. Only animations are used, which change
+--- where something is drawn and not where it is, so this is fine on a secure
+--- button and in a fight. x and y are where the button sits, seen from the orb;
+--- without them it grows on the spot.
+local POP, STAGGER = 0.26, 0.035
+function Theme:PopIn(object, place, x, y)
+    x, y = x or 0, y or 0
+    local group = object.mbPop
+    if not group then
+        group = object:CreateAnimationGroup()
+        -- Unseen until its turn, and taken back to the orb meanwhile.
+        group.wait = group:CreateAnimation("Alpha")
+        group.wait:SetFromAlpha(0)
+        group.wait:SetToAlpha(0)
+        group.wait:SetOrder(1)
+        group.back = group:CreateAnimation("Translation")
+        group.back:SetDuration(0.001)
+        group.back:SetOrder(1)
+        group.out = group:CreateAnimation("Translation")
+        group.out:SetDuration(POP)
+        group.out:SetSmoothing("OUT")
+        group.out:SetOrder(2)
+        local fade = group:CreateAnimation("Alpha")
+        fade:SetFromAlpha(0)
+        fade:SetToAlpha(1)
+        fade:SetDuration(POP * 0.6)
+        fade:SetOrder(2)
+        local grow = group:CreateAnimation("Scale")
+        grow:SetScaleFrom(0.3, 0.3)
+        grow:SetScaleTo(1, 1)
+        grow:SetDuration(POP)
+        grow:SetSmoothing("OUT")
+        grow:SetOrder(2)
+        object.mbPop = group
+    end
+    group:Stop()
+    group.wait:SetDuration(0.001 + (place - 1) * STAGGER)
+    group.back:SetOffset(-x, -y)
+    group.out:SetOffset(x, y)
+    group:Play()
+end
+
+--- How long it takes until that many are in their places.
+function Theme:PopTime(count)
+    return POP + math.max(0, count - 1) * STAGGER
 end
 
 --- One soft swell of light and back, as feedback for a click. The glow is
@@ -852,7 +868,9 @@ local TOAST_MERGE = 2.5
 local KIND_RANK = { ok = 1, info = 1, warn = 2, bad = 3 }
 
 local function CreateToast()
-    local toast = Theme:CreatePanel("MageButlerToast", UIParent, "bg")
+    local toast = CreateFrame("Frame", "MageButlerToast", UIParent)
+    MB.Style:Paint(toast, "alert")
+    MB.Style:Tint(toast.edge, "accent", 0.45)
     Theme:UseStrata(toast, 1)
     toast:SetPoint("TOP", UIParent, "TOP", 0, -170)
     toast:SetSize(260, 34)
@@ -924,14 +942,6 @@ function Theme:Toast(message, kind, replace)
     toast.icon:SetTexture(self.icons[toast.kind] or self.icons.ok)
     toast.text:SetText(table.concat(lines, "\n"))
     toast:SetSize(math.max(180, toast.text:GetStringWidth() + 52), math.max(34, toast.text:GetStringHeight() + 20))
-    local r, g, b = self:Accent()
-    if toast.kind == "warn" then
-        r, g, b = self:Color("warn")
-    elseif toast.kind == "bad" then
-        r, g, b = self:Color("bad")
-    end
-    toast:SetBackdropBorderColor(r, g, b, 0.9)
-
     toast.fade:Stop()
     toast:SetAlpha(1)
     toast:Show()
@@ -940,8 +950,9 @@ end
 
 -------------------------------------------------------------------------------
 function Theme:OnEnable()
+    Theme:Refresh()
     MB:On("SETTINGS_CHANGED", function(section)
-        if section == "appearance" or section == "all" then
+        if section == nil or section == "appearance" or section == "all" then
             Theme:Refresh()
             Theme:RefreshPips()
         end

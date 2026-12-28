@@ -1118,27 +1118,21 @@ local function CreateUnitButton(parent, unit, index, context)
     button:SetAttribute("useOnKeyDown", false)
     button:SetAttribute("unit", unit)
 
-    button.bg = button:CreateTexture(nil, "BACKGROUND")
-    button.bg:SetAllPoints()
-    button.bg:SetColorTexture(Theme.colors.panel[1], Theme.colors.panel[2], Theme.colors.panel[3], 0.95)
+    button.bg = MB.Style:Cover(button, "BACKGROUND", 6, "card")
 
     button.bar = button:CreateTexture(nil, "ARTWORK")
     button.bar:SetTexture("Interface\\Buttons\\WHITE8X8")
-    button.bar:SetPoint("TOPLEFT", 0, 0)
-    button.bar:SetPoint("BOTTOMLEFT", 0, 0)
-    button.bar:SetWidth(3)
+    button.bar:SetPoint("TOPLEFT", 3, -4)
+    button.bar:SetPoint("BOTTOMLEFT", 3, 4)
+    button.bar:SetWidth(2)
 
     button.text = Theme:Text(button, 10)
-    button.text:SetPoint("LEFT", 7, 0)
+    button.text:SetPoint("LEFT", 9, 0)
     button.text:SetPoint("RIGHT", -3, 0)
     button.text:SetJustifyH("LEFT")
     button.text:SetWordWrap(false)
 
-    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
-    highlight:SetTexture("Interface\\Buttons\\WHITE8X8")
-    highlight:SetAllPoints()
-    highlight:SetBlendMode("ADD")
-    Theme:UseAccent(highlight, "SetVertexColor", 0.2)
+    MB.Style:Highlight(button, 6, 0.1)
 
     button:HookScript("OnEnter", UnitTooltip)
     button:HookScript("OnLeave", function()
@@ -1161,7 +1155,7 @@ local function CreateList()
     list:Hide()
 
     -- Plain artwork frame, so it can be resized whenever the roster changes.
-    listPanel = Theme:CreatePanel(nil, list, "bg")
+    listPanel = Theme:CreatePanel(nil, list)
     listPanel:SetPoint("TOPLEFT", list, "TOPLEFT", -LIST_PAD, LIST_HEADER)
     listPanel:SetFrameLevel(list:GetFrameLevel())
 

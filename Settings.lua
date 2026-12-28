@@ -1,28 +1,28 @@
 -- MageButler - Copyright (c) 2026 Padre Pidisc. All rights reserved. See LICENSE.txt.
--- MageButler: settings panel (built on first use).
+-- MageButler: settings window and first-run greeting (built on first use).
 
 local _, MB = ...
 local Settings = MB:NewModule("Settings")
+local Style = MB.Style
 local Theme
 
--- The Announcements page is the tallest and sets the height: with a preview
--- under each of its three messages it needs every pixel of this. Appearance,
--- which carries the menu's arrangement too, ends near -452.
-local WIDTH, HEIGHT = 640, 576
-local SIDEBAR = 152
-local TITLE = 38
-local COLUMN = 215 -- horizontal distance between option columns
-local PAGE_WIDTH = WIDTH - SIDEBAR - 54 -- usable width of a settings page
+-- The window keeps its size; a page longer than it scrolls.
+local WIDTH, HEIGHT = 760, 560
+local TITLE = 44                -- height of the title bar
+local RAIL = 164                -- width of the menu on the left
+local PAGE_X, PAGE_WIDTH = 184, 552
+local GAP = 6                   -- between cards
+local CARD = 46                 -- height of a card with a title and one line under it
 
 local SECTIONS = {
-    { key = "general", label = "General", icon = "Interface\\Icons\\Trade_Engineering" },
-    { key = "radial", label = "Radial Menu", icon = "Interface\\Icons\\Spell_Holy_MagicalSentry" },
-    { key = "buffwatch", label = "Buff Watch", icon = "Interface\\Icons\\Spell_Holy_ArcaneIntellect" },
-    { key = "reagents", label = "Reagents", icon = "Interface\\Icons\\INV_Misc_Rune_06" },
-    { key = "conjuring", label = "Conjuring", icon = "Interface\\Icons\\INV_Drink_07" },
-    { key = "trading", label = "Trading", icon = "Interface\\Icons\\INV_Misc_Bag_10" },
-    { key = "announce", label = "Announcements", icon = "Interface\\Icons\\Spell_Arcane_PortalStormWind" },
-    { key = "appearance", label = "Appearance", icon = "Interface\\Icons\\INV_Misc_Gem_Sapphire_02" },
+    { key = "general", label = "General", about = "The addon itself, being prepared, and this character." },
+    { key = "radial", label = "Radial Menu", about = "What is on the menu, how it behaves, and the keys for it. Its shape is under Appearance." },
+    { key = "buffwatch", label = "Buff Watch", about = "Who needs Arcane Intellect, and what a right-click on the orb casts." },
+    { key = "reagents", label = "Reagents", about = "Bought at a vendor, up to the number you set." },
+    { key = "conjuring", label = "Conjuring", about = "How much you want to carry. 20 is a full stack, 0 is not counted." },
+    { key = "trading", label = "Trading", about = "Conjured water and food for whoever trades with you." },
+    { key = "announce", label = "Announcements", about = "{portal} is the city, {player} is you, {spell} the name of the spell." },
+    { key = "appearance", label = "Appearance", about = "Colors, the orb, and how the menu is laid out." },
 }
 
 local IGNORED_KEYS = {
@@ -38,15 +38,15 @@ local builders = {}
 local capture
 
 -- The parts of the preparation check, and what each one counts. The General
--- page and the greeting both offer them, each in its own order and wording.
+-- page and the greeting both offer them, each in its own order.
 local PREP_WHAT = {
     water = "conjured water", food = "conjured food", gem = "a mana gem",
     intellect = "how much of your group carries Arcane Intellect",
     runeT = "Rune of Teleportation", runeP = "Rune of Portals", powder = "Arcane Powder",
 }
-local PREP_GENERAL = {
+local PREP = {
     { "water", "Water" }, { "food", "Food" }, { "gem", "Mana Gem" }, { "intellect", "Intellect" },
-    { "runeT", "Rune T" }, { "runeP", "Rune P" }, { "powder", "Arcane" },
+    { "runeT", "Rune of Teleportation" }, { "runeP", "Rune of Portals" }, { "powder", "Arcane Powder" },
 }
 
 local function PrepTip(key)
@@ -69,35 +69,16 @@ local function Field(section, getTable, key)
     end
 end
 
-
---- The arrangement and the button shape, which the Appearance page and the
---- Menu Layout page both offer. One get/set pair for both, in the spirit of
---- AutoTradeField above, so the two controls cannot drift apart.
----
---- The section fired is "radial", not "layout", whichever page the control is
---- on. Radial:Apply only rebuilds the menu for nil, "all", "general" or
---- "radial", so a "layout" event would be heard by nothing and changing the
---- arrangement would appear to do nothing at all.
+--- A field of the menu's arrangement. It is shown on the Appearance page, but
+--- the section fired is "radial": Radial:Apply only rebuilds the menu for
+--- nil, "all", "general" or "radial", so anything else would change nothing.
 local function RadialField(key)
     return Field("radial", function() return MB.db.radial end, key)
 end
 
---- The arrangements, in the order Layout.lua lists them.
-local function PresetOptions()
-    local out = {}
-    for i = 1, #MB.Layout.PRESETS do
-        out[i] = { MB.Layout.PRESETS[i][1], MB.Layout.PRESETS[i][2] }
-    end
-    return out
-end
-
-local SHAPE_OPTIONS = { { "round", "Round" }, { "square", "Square" } }
-
-local ARRANGEMENT_HELP = "How the buttons sit around the orb. Classic Radial is the original circle and is unaffected by the sizes on the Menu Layout page."
-local SHAPE_HELP = "Round or square buttons. The orb takes the same shape, so the launcher matches what it opens. Classic Radial is always round."
 --- Automatic trade filling, which both the Trading page and the greeting
 --- switch on and off. Switching it on gives a trade window that is already
---- open another go, so ticking it mid-trade is not a dead click.
+--- open another go, so doing it mid-trade is not a dead click.
 local function AutoTradeField()
     return function()
         return MB.db.trade.enabled
@@ -109,101 +90,202 @@ local function AutoTradeField()
 end
 
 -------------------------------------------------------------------------------
--- Widgets
+-- Cards: everything on a page sits on one, in two columns
 -------------------------------------------------------------------------------
---- `maxWidth` is for a label that sits beside a control: it holds the text to
---- that width and stops it wrapping, so a long one is cut short instead of
---- running under whatever is next to it.
-local function Label(parent, x, y, text, size, colorName, maxWidth)
-    local label = Theme:Text(parent, size or 11)
+--- Makes a frame somewhere cards can be put, from `y` down.
+local function Grid(page, width, y)
+    page.w, page.half = width, (width - GAP) / 2
+    page.y, page.column, page.row = y, 0, 0
+    return page
+end
+
+local function NextRow(page)
+    if page.row > 0 then page.y = page.y - page.row - GAP end
+    page.column, page.row = 0, 0
+end
+
+--- The next card. Without `wide` it takes half the width.
+local function Card(page, wide, height, kind)
+    if wide and page.column == 1 then NextRow(page) end
+    height = height or CARD
+    local card = CreateFrame(kind or "Frame", nil, page)
+    card:SetSize(wide and page.w or page.half, height)
+    card:SetPoint("TOPLEFT", page.column * (page.half + GAP), page.y)
+    Style:Paint(card, "card")
+    page.row = math.max(page.row, height)
+    if wide or page.column == 1 then NextRow(page) else page.column = 1 end
+    return card
+end
+
+--- A text of the window. `width` cuts a longer one short instead of letting
+--- it run under what is beside it.
+local function Label(parent, x, y, text, size, colorName, width)
+    local label = Theme:Text(parent, size or 12)
     label:SetPoint("TOPLEFT", x, y)
     label:SetJustifyH("LEFT")
     label:SetText(text)
-    if colorName then
-        label:SetTextColor(Theme:Color(colorName))
-    end
-    if maxWidth then
-        label:SetWidth(maxWidth)
+    Style:TintText(label, colorName or "white")
+    if width then
+        label:SetWidth(width)
         label:SetWordWrap(false)
     end
     return label
 end
 
-local function Header(page, y, text)
-    local label = Label(page, 0, y, text, 13, "gold")
-    local line = page:CreateTexture(nil, "ARTWORK")
-    line:SetColorTexture(1, 1, 1, 0.1)
-    line:SetHeight(1)
-    line:SetPoint("TOPLEFT", 0, y - 18)
-    line:SetWidth(PAGE_WIDTH)
-    return label
+--- The name of a group of cards.
+local function Section(page, text)
+    NextRow(page)
+    Label(page, 2, page.y - 7, text, 12, "dim", page.w - 4)
+    page.y = page.y - 26
 end
 
-local function Note(page, y, text)
-    local label = Label(page, 0, y, text, 10, "dim")
-    label:SetWidth(PAGE_WIDTH)
-    label:SetWordWrap(true)
-    label:SetSpacing(2)
-    return label
+--- Title and explanation of a card; `right` is what its control needs.
+local function Titles(card, title, note, right)
+    local width = card:GetWidth() - 20 - right
+    if note then
+        card.title = Label(card, 10, -8, title, 13, "white", width)
+        card.note = Label(card, 10, -25, note, 11, "dim", width)
+    else
+        card.title = Label(card, 10, 0, title, 13, "white", width)
+        card.title:ClearAllPoints()
+        card.title:SetPoint("LEFT", 10, 0)
+    end
 end
 
-local function Checkbox(page, x, y, text, tooltip, get, set)
-    local check = CreateFrame("CheckButton", nil, page, "BackdropTemplate")
-    check:SetSize(18, 18)
-    check:SetPoint("TOPLEFT", x, y)
-    Theme:SkinBox(check, "panel")
+local function Refreshes(object, refresh)
+    refreshers[#refreshers + 1] = refresh
+    object.Refresh = refresh   -- the greeting reuses its own controls' refreshers
+    refresh()
+    return object
+end
 
-    check:SetCheckedTexture("Interface\\Buttons\\UI-CheckBox-Check")
-    local mark = check:GetCheckedTexture()
-    if mark then
-        mark:SetDesaturated(true)
-        Theme:UseAccent(mark, "SetVertexColor", 1)
+--- Dims a card while it has no effect, and says why to whoever points at it.
+--- `applies` answers whether it has one at the moment.
+local function Depends(card, applies, why)
+    local cover = CreateFrame("Frame", nil, card)
+    cover:SetAllPoints()
+    cover:SetFrameLevel(card:GetFrameLevel() + 10)
+    cover:EnableMouse(true)
+    Theme:AttachTooltip(cover, "Has no effect right now", why)
+    card.notNow = cover
+    local function Show()
+        local on = applies() and true or false
+        card:SetAlpha(on and 1 or 0.4)
+        cover:SetShown(not on)
     end
+    refreshers[#refreshers + 1] = Show
+    Show()
+    return card, Show
+end
 
-    check.text = Theme:Text(check, 12)
-    check.text:SetPoint("LEFT", check, "RIGHT", 7, 0)
-    check.text:SetText(text or "")
-    if text then
-        check:SetHitRectInsets(0, -(check.text:GetStringWidth() + 8), 0, 0)
-    end
+--- A row of a list about one reagent. It turns grey while the Mage's talents
+--- spare every reagent a vendor sells.
+local function ReagentRow(card, y, height)
+    local row = CreateFrame("Frame", nil, card)
+    row:SetPoint("TOPLEFT", 0, y)
+    row:SetPoint("TOPRIGHT", 0, y)
+    row:SetHeight(height)
+    local _, show = Depends(row, function() return not MB.Spells:ReagentsWaived() end,
+        "Your Reagent Economy talent is active: your spells no longer need reagents from vendors.")
+    return row, show
+end
 
-    check:SetScript("OnClick", function(self)
-        set(self:GetChecked() and true or false)
+--- Turns a CheckButton into something that is on or off. `Mark` shows it.
+local function Toggles(button, Mark, get, set)
+    button:SetScript("OnClick", function(self)
+        local on = self:GetChecked() and true or false
+        Mark(on)
+        set(on)
     end)
-    Theme:AttachTooltip(check, tooltip and (text or tooltip) or nil, text and tooltip or nil)
-
-    local function RefreshValue()
-        check:SetChecked(get() and true or false)
-    end
-    refreshers[#refreshers + 1] = RefreshValue
-    check.Refresh = RefreshValue   -- the greeting reuses its own widgets' refreshers
-    return check
+    return Refreshes(button, function()
+        local on = get() and true or false
+        button:SetChecked(on)
+        Mark(on)
+    end)
 end
 
-local function Slider(page, x, y, width, text, tooltip, low, high, step, format, get, set)
-    local holder = CreateFrame("Frame", nil, page)
-    holder:SetSize(width, 36)
-    holder:SetPoint("TOPLEFT", x, y)
+--- A card that is one switch: a click anywhere on it moves it.
+local function SwitchCard(page, wide, title, note, tooltip, get, set)
+    local card = Card(page, wide, nil, "CheckButton")
+    Titles(card, title, note, 36)
+    Style:Highlight(card, 8, 0.04)
+    local track, Mark = Style:Switch(card)
+    track:SetPoint("RIGHT", -10, 0)
+    Theme:AttachTooltip(card, title, tooltip)
+    return Toggles(card, Mark, get, set)
+end
 
-    holder.label = Theme:Text(holder, 11)
-    holder.label:SetPoint("TOPLEFT", 0, 0)
-    holder.label:SetText(text)
-    holder.label:SetTextColor(Theme:Color("dim"))
+--- A switch on its own, for tables.
+local function BareSwitch(parent, x, y, title, tooltip, get, set)
+    local button = CreateFrame("CheckButton", nil, parent)
+    button:SetSize(34, 24)
+    button:SetPoint("TOPLEFT", x, y)
+    local track, Mark = Style:Switch(button)
+    track:SetPoint("CENTER")
+    Theme:AttachTooltip(button, title, tooltip)
+    return Toggles(button, Mark, get, set)
+end
 
-    holder.value = Theme:Text(holder, 11)
-    holder.value:SetPoint("TOPRIGHT", 0, 0)
-
-    local slider = CreateFrame("Slider", nil, holder, "BackdropTemplate")
-    slider:SetOrientation("HORIZONTAL")
-    slider:SetSize(width, 10)
-    slider:SetPoint("BOTTOMLEFT", 0, 4)
-    Theme:SkinBox(slider, "panel")
-    slider:SetThumbTexture(MB.MEDIA .. "Circle.tga")
-    local thumb = slider:GetThumbTexture()
-    if thumb then
-        thumb:SetSize(16, 16)
-        Theme:UseAccent(thumb, "SetVertexColor", 1)
+--- A card with choices that are each on or off, as many to a line as fit.
+--- choices: { title, tooltip, get, set } for each.
+local function ChipCard(page, title, choices)
+    local card = Card(page, true, 68)
+    Label(card, 10, -8, title, 13, "white", page.w - 20)
+    local x, y = 10, -32
+    for i = 1, #choices do
+        local its = choices[i]
+        local chip = CreateFrame("CheckButton", nil, card)
+        Style:Paint(chip, "control")
+        Style:Highlight(chip, 6, 0.1)
+        local text = Theme:Text(chip, 12)
+        text:SetPoint("CENTER", 0, -0.5)
+        text:SetText(its[1])
+        local width = math.ceil(text:GetStringWidth()) + 22
+        if x + width > page.w - 10 then x, y = 10, y - 30 end
+        chip:SetSize(width, 24)
+        chip:SetPoint("TOPLEFT", x, y)
+        x = x + width + GAP
+        Theme:AttachTooltip(chip, its[1], its[2])
+        Toggles(chip, function(on)
+            Style:Tint(chip.fill, on and "primary" or "control")
+            Style:TintText(text, on and "white" or "dim")
+        end, its[3], its[4])
     end
+    -- The lines are only known now.
+    local height = -y + 24 + 10
+    card:SetHeight(height)
+    page.y = page.y + 68 - height
+    return card
+end
+
+local function SliderCard(page, title, tooltip, low, high, step, format, get, set)
+    local card = Card(page, false, 52)
+    Label(card, 10, -9, title, 13, "white", page.half - 90)
+    local shown = Theme:Text(card, 12)
+    shown:SetPoint("TOPRIGHT", -10, -9)
+    Style:TintText(shown, "accent")
+
+    local slider = CreateFrame("Slider", nil, card)
+    slider:SetOrientation("HORIZONTAL")
+    slider:SetSize(page.half - 20, 16)
+    slider:SetPoint("BOTTOMLEFT", 10, 6)
+    local track = slider:CreateTexture(nil, "BACKGROUND")
+    track:SetTexture("Interface\\Buttons\\WHITE8X8")
+    track:SetHeight(4)
+    track:SetPoint("LEFT")
+    track:SetPoint("RIGHT")
+    Style:Tint(track, "control")
+    slider:SetThumbTexture(MB.MEDIA .. "dot.tga")
+    local thumb = slider:GetThumbTexture()
+    thumb:SetSize(14, 14)
+    Style:Tint(thumb, "white")
+    -- What lies left of the knob is filled.
+    local fill = slider:CreateTexture(nil, "BORDER")
+    fill:SetTexture("Interface\\Buttons\\WHITE8X8")
+    fill:SetHeight(4)
+    fill:SetPoint("LEFT")
+    fill:SetPoint("RIGHT", thumb, "CENTER")
+    Style:Tint(fill, "primary")
     slider:SetMinMaxValues(low, high)
     slider:SetValueStep(step)
     slider:SetObeyStepOnDrag(true)
@@ -211,39 +293,41 @@ local function Slider(page, x, y, width, text, tooltip, low, high, step, format,
     local function Snap(value)
         return math.floor(value / step + 0.5) * step
     end
-
     slider:SetScript("OnValueChanged", function(_, value, userInput)
         value = Snap(value)
-        holder.value:SetText(format(value))
+        shown:SetText(format(value))
         if userInput and math.abs(value - get()) > step / 100 then
             set(value)
         end
     end)
-    Theme:AttachTooltip(slider, text, tooltip)
-
-    refreshers[#refreshers + 1] = function()
+    Theme:AttachTooltip(slider, title, tooltip)
+    Refreshes(slider, function()
         local value = Snap(get())
         slider:SetValue(value)
-        holder.value:SetText(format(value))
-    end
-    return holder
+        shown:SetText(format(value))
+    end)
+    return card
 end
 
-local function NumberBox(page, x, y, width, title, tooltip, low, high, get, set)
-    local box = CreateFrame("EditBox", nil, page, "BackdropTemplate")
-    box:SetSize(width, 20)
-    box:SetPoint("TOPLEFT", x, y)
-    Theme:SkinBox(box, "panel")
+--- The box a number or a message is typed in.
+local function EditBox(parent, width, height)
+    local box = CreateFrame("EditBox", nil, parent)
+    box:SetSize(width, height)
+    Style:Paint(box, "field")
     box:SetFontObject(GameFontHighlightSmall)
     box:SetAutoFocus(false)
+    box:SetScript("OnEnterPressed", function(self)
+        self:ClearFocus()
+    end)
+    return box
+end
+
+local function NumberBox(parent, width, title, tooltip, low, high, get, set)
+    local box = EditBox(parent, width, 24)
     box:SetNumeric(true)
     box:SetMaxLetters(4)
     box:SetJustifyH("CENTER")
     box:SetTextInsets(4, 4, 0, 0)
-
-    box:SetScript("OnEnterPressed", function(self)
-        self:ClearFocus()
-    end)
     box:SetScript("OnEscapePressed", function(self)
         self:SetText(tostring(get()))
         self:ClearFocus()
@@ -257,35 +341,29 @@ local function NumberBox(page, x, y, width, title, tooltip, low, high, get, set)
         end
     end)
     Theme:AttachTooltip(box, title, tooltip)
-
-    local function RefreshValue()
+    return Refreshes(box, function()
         if not box:HasFocus() then
             box:SetText(tostring(get()))
         end
-    end
-    refreshers[#refreshers + 1] = RefreshValue
-    box.Refresh = RefreshValue   -- the greeting reuses its own widgets' refreshers
-    return box
+    end)
 end
 
---- A one-line text field. The text is saved when the field is left; while it
---- is being typed, `onTyping` hears what is in it so far.
-local function TextBox(page, x, y, width, title, tooltip, maxLetters, onTyping, get, set)
-    local box = CreateFrame("EditBox", nil, page, "BackdropTemplate")
-    box:SetSize(width, 22)
-    box:SetPoint("TOPLEFT", x, y)
-    Theme:SkinBox(box, "panel")
-    box:SetFontObject(GameFontHighlightSmall)
-    box:SetAutoFocus(false)
-    box:SetMaxLetters(maxLetters)
-    box:SetTextInsets(6, 6, 0, 0)
+local function NumberCard(page, title, note, tooltip, low, high, get, set)
+    local card = Card(page)
+    Titles(card, title, note, 58)
+    NumberBox(card, 48, title, tooltip, low, high, get, set):SetPoint("RIGHT", -10, 0)
+    return card
+end
 
-    box:SetScript("OnEnterPressed", function(self)
-        self:ClearFocus()
-    end)
+--- A one-line text. It is saved when the field is left; while it is being
+--- typed, `onTyping` hears what is in it so far.
+local function TextBox(parent, width, title, tooltip, onTyping, get, set)
+    local box = EditBox(parent, width, 26)
+    box:SetMaxLetters(200)
+    box:SetTextInsets(8, 8, 0, 0)
     box:SetScript("OnEscapePressed", function(self)
         self:SetText(get() or "")
-        if onTyping then onTyping(get() or "") end
+        onTyping(get() or "")
         self:ClearFocus()
     end)
     box:SetScript("OnEditFocusLost", function(self)
@@ -294,25 +372,20 @@ local function TextBox(page, x, y, width, title, tooltip, maxLetters, onTyping, 
             set(value)
         end
     end)
-    if onTyping then
-        box:SetScript("OnTextChanged", function(self, userInput)
-            if userInput then onTyping(self:GetText() or "") end
-        end)
-    end
+    box:SetScript("OnTextChanged", function(self, userInput)
+        if userInput then onTyping(self:GetText() or "") end
+    end)
     Theme:AttachTooltip(box, title, tooltip)
-
-    refreshers[#refreshers + 1] = function()
+    return Refreshes(box, function()
         if not box:HasFocus() then
             box:SetText(get() or "")
             box:SetCursorPosition(0)   -- show the start of a long text, not its end
         end
-    end
-    return box
+    end)
 end
 
-local function PanelButton(page, x, y, text, width, tooltip, onClick)
-    local button = Theme:CreateButton(page, text, width, 22)
-    button:SetPoint("TOPLEFT", x, y)
+local function PanelButton(parent, text, width, tooltip, onClick, primary)
+    local button = Theme:CreateButton(parent, text, width, 24, primary)
     button:SetScript("OnClick", onClick)
     Theme:AttachTooltip(button, tooltip and text or nil, tooltip)
     return button
@@ -321,24 +394,12 @@ end
 -------------------------------------------------------------------------------
 -- Dropdowns
 --
--- These used to be click-cycles: one button that stepped to the next choice
--- each time it was pressed. That is fine for two options and poor for eleven,
--- where the only way to see what is on offer is to click through the lot and
--- the only way back is to go all the way round.
---
--- Its replacement keeps the same signature, so a control is a dropdown or a
--- cycle by one word at the call site and nothing else changes.
---
--- Only one list is open at a time. It is parented to the settings window
--- rather than to the page, so it can hang past the page's edge, and it comes
--- with a catcher behind it covering the whole window, which closes it on a
--- click anywhere else. Both are plain frames in the settings window, which is
--- never secure, so none of this is protected and no part of it waits for
--- combat.
+-- One list is open at a time. It belongs to the window its button is in, not
+-- to the page, so it can hang past the page's edge, and a catcher behind it
+-- closes it on a click anywhere else.
 -------------------------------------------------------------------------------
 local openList    -- the list showing now, if any
-
-local ROW_H = 18
+local ROW_H = 20
 
 --- The window a control sits in, which is where its list belongs.
 local function Host(widget)
@@ -357,98 +418,75 @@ local function CloseDropdown()
     end
 end
 
-local function Dropdown(page, x, y, width, title, tooltip, options, get, set)
-    local button = Theme:CreateButton(page, "", width, 20)
-    button:SetPoint("TOPLEFT", x, y)
-
-    -- The value sits left, the arrow right, so a long label does not run over
-    -- the arrow and the arrow does not wander with the text length.
+--- options: a list of { value, text }, or a function that returns one.
+local function Dropdown(parent, width, title, tooltip, options, get, set)
+    local button = Theme:CreateButton(parent, "", width, 24)
     button.label:ClearAllPoints()
-    button.label:SetPoint("LEFT", 7, 0)
-    button.label:SetPoint("RIGHT", -18, 0)
+    button.label:SetPoint("LEFT", 10, -0.5)
+    button.label:SetPoint("RIGHT", -24, -0.5)
     button.label:SetJustifyH("LEFT")
     button.label:SetWordWrap(false)
+    Style:Icon(button, "down", 14, "dim"):SetPoint("RIGHT", -7, 0)
 
-    local arrow = button:CreateTexture(nil, "ARTWORK")
-    arrow:SetTexture(MB.MEDIA .. "Chevron.tga")
-    arrow:SetSize(8, 8)
-    arrow:SetPoint("RIGHT", -6, 0)
-    Theme:UseAccent(arrow, "SetVertexColor", 0.9)
+    local function Options()
+        return type(options) == "function" and options() or options
+    end
+
+    --- The choice in force: the stored one, or the first where that is not on offer.
+    local function Current(all)
+        local current = get()
+        for i = 1, #all do
+            if all[i][1] == current then return all[i] end
+        end
+        return all[1]
+    end
 
     --- Writes the current choice on the button.
     local function Show()
-        local current = get()
-        local text = options[1] and options[1][2] or ""
-        for i = 1, #options do
-            if options[i][1] == current then text = options[i][2] end
-        end
-        button.label:SetText(text)
+        local its = Current(Options())
+        button.label:SetText(its and its[2] or "")
     end
 
     local list, rows, host
 
-    --- Builds the list the first time it is wanted. Kept afterwards: a page
-    --- refresh must not create frames, and nor must opening a list twice.
+    local function Row(i)
+        local row = CreateFrame("Button", nil, list)
+        row:SetHeight(ROW_H)
+        row:SetPoint("TOPLEFT", 5, -5 - (i - 1) * ROW_H)
+        row:SetPoint("RIGHT", -5, 0)
+        row:SetFrameLevel(list:GetFrameLevel() + 1)
+        row.mark = Style:Cover(row, "BACKGROUND", 6, "chosen")   -- behind the one in force
+        Style:Highlight(row, 6, 0.1)
+        row.text = Theme:Text(row, 12)
+        row.text:SetPoint("LEFT", 6, 0)
+        row.text:SetPoint("RIGHT", -4, 0)
+        row.text:SetJustifyH("LEFT")
+        row.text:SetWordWrap(false)
+        row:SetScript("OnClick", function()
+            CloseDropdown()
+            set(row.value)
+            Show()   -- at once: the page's refreshers only run while the panel is open
+        end)
+        return row
+    end
+
+    --- Builds the list the first time it is wanted, and keeps it.
     local function Build()
-        -- Parented to whichever window the control is in, not to the settings
-        -- window: the greeting has one of these too, and a list parented to a
-        -- window that is not open would never be seen.
         host = Host(button)
         list = CreateFrame("Frame", nil, host)
-        list:SetSize(math.max(width, 80), #options * ROW_H + 8)
-        Theme:CreatePanel(nil, list, "raised"):SetAllPoints()
-        -- No strata of its own: a frame inherits its parent, so the list
-        -- stays with whatever window it belongs to and the frame level above
-        -- puts it over the page. Setting one here would have to be kept in
-        -- step with the window by hand.
-
-        list:SetFrameLevel(host:GetFrameLevel() + 20)
+        Style:Paint(list, "popup")
+        list:SetFrameLevel(host:GetFrameLevel() + 40)
+        list:EnableMouse(true)
         list:Hide()
 
-        -- Behind the list and in front of everything else: a click anywhere
-        -- but on the list closes it.
         local catcher = CreateFrame("Button", nil, list)
         catcher:SetPoint("CENTER", host, "CENTER")
-        catcher:SetSize(2048, 2048)
+        catcher:SetSize(4096, 4096)
         catcher:SetFrameLevel(list:GetFrameLevel() - 1)
         catcher:RegisterForClicks("AnyUp")
         catcher:SetScript("OnClick", CloseDropdown)
 
         rows = {}
-        for i = 1, #options do
-            local row = CreateFrame("Button", nil, list)
-            row:SetSize(list:GetWidth() - 8, ROW_H)
-            row:SetPoint("TOPLEFT", 4, -4 - (i - 1) * ROW_H)
-            row:SetFrameLevel(list:GetFrameLevel() + 1)
-
-            row.text = Theme:Text(row, 11)
-            row.text:SetPoint("LEFT", 4, 0)
-            row.text:SetPoint("RIGHT", -4, 0)
-            row.text:SetJustifyH("LEFT")
-            row.text:SetWordWrap(false)
-            row.text:SetText(options[i][2])
-
-            local highlight = row:CreateTexture(nil, "HIGHLIGHT")
-            highlight:SetTexture(MB.MEDIA .. "Circle.tga")
-            highlight:SetAllPoints()
-            Theme:UseAccent(highlight, "SetVertexColor", 0.2)
-
-            -- A tick beside whichever one is in force, so the list says what
-            -- is set as well as what is available.
-            row.mark = Theme:Text(row, 11)
-            row.mark:SetPoint("RIGHT", -4, 0)
-            Theme:UseAccent(row.mark, "SetTextColor", 1)
-
-            -- What this row stands for, so the list can be driven by value
-            -- rather than by counting clicks the way a cycle had to be.
-            row.value = options[i][1]
-            row:SetScript("OnClick", function()
-                CloseDropdown()
-                set(options[i][1])
-                Show()   -- at once: the page's refreshers only run while the panel is open
-            end)
-            rows[i] = row
-        end
         list.rows = rows
         button.list = list
     end
@@ -461,33 +499,43 @@ local function Dropdown(page, x, y, width, title, tooltip, options, get, set)
         CloseDropdown()
         if not list then Build() end
 
-        local current = get()
-        for i = 1, #rows do
-            rows[i].mark:SetText(options[i][1] == current and "*" or "")
-            rows[i].text:SetText(options[i][2])
+        local all = Options()
+        local current = Current(all)
+        for i = 1, #all do
+            rows[i] = rows[i] or Row(i)
+            rows[i].value = all[i][1]
+            rows[i].mark:SetShown(all[i] == current)
+            rows[i].text:SetText(all[i][2])
+            rows[i]:Show()
         end
+        for i = #all + 1, #rows do rows[i]:Hide() end
+        list:SetSize(math.max(width, 120), #all * ROW_H + 10)
 
-        -- Opens downwards, or upwards where the window has no room below.
-        -- Measured rather than assumed: the longest list here is the eleven
-        -- arrangements, and where that control ends up on the page decides
-        -- which way it has to go.
+        -- Downwards, or upwards where the window has no room below.
         list:ClearAllPoints()
         local below = self:GetBottom() and host:GetBottom()
             and (self:GetBottom() - host:GetBottom()) or 0
-        if below >= list:GetHeight() then
-            list:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, -2)
+        if below >= list:GetHeight() + 4 then
+            list:SetPoint("TOPLEFT", self, "BOTTOMLEFT", 0, -4)
         else
-            list:SetPoint("BOTTOMLEFT", self, "TOPLEFT", 0, 2)
+            list:SetPoint("BOTTOMLEFT", self, "TOPLEFT", 0, 4)
         end
         list:Show()
+        Style:FadeIn(list, 0.12)
         openList = list
     end)
 
     Theme:AttachTooltip(button, title, tooltip)
-    refreshers[#refreshers + 1] = Show
-    button.Refresh = Show
     button.CloseList = CloseDropdown
-    return button
+    return Refreshes(button, Show)
+end
+
+local function DropCard(page, wide, title, note, tooltip, width, options, get, set)
+    local card = Card(page, wide)
+    Titles(card, title, note, width + 10)
+    card.drop = Dropdown(card, width, title, tooltip, options, get, set)
+    card.drop:SetPoint("RIGHT", -10, 0)
+    return card
 end
 
 -------------------------------------------------------------------------------
@@ -495,7 +543,7 @@ end
 -------------------------------------------------------------------------------
 local function BindingText(key)
     if type(key) == "string" and key ~= "" then return key end
-    return "|cff8f9fc9Not bound|r"
+    return "|cff929bb5Not bound|r"
 end
 
 local function StopCapture()
@@ -550,17 +598,13 @@ local function StartCapture(button)
     end)
 end
 
--- A keybinding row: a name, then the key button to its right. The name is
--- held to its own width and does not wrap, so a long one is cut short rather
--- than running under the button beside it.
-local KEY_COLUMN, KEY_GAP, KEY_WIDTH = 212, 116, 92
-
-local function KeybindRow(page, x, y, binding)
-    local name = Label(page, x, y - 4, binding.label, 11)
-    name:SetWidth(KEY_GAP - 8)
-    name:SetWordWrap(false)
-    local button = Theme:CreateButton(page, "", KEY_WIDTH, 20)
-    button:SetPoint("TOPLEFT", x + KEY_GAP, y)
+local function KeyCard(page, binding)
+    local card = Card(page, false, 38)
+    Titles(card, binding.label, nil, 126)
+    local button = Theme:CreateButton(card, "", 116, 24)
+    button:SetPoint("RIGHT", -10, 0)
+    button.label:SetWidth(108)
+    button.label:SetWordWrap(false)
     button.action = binding.key
     button:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     button:SetScript("OnClick", function(self, mouse)
@@ -575,314 +619,286 @@ local function KeybindRow(page, x, y, binding)
     end)
     Theme:AttachTooltip(button, binding.label,
         (binding.hint and (binding.hint .. " ") or "")
-        .. "Click, then press a key (modifiers allowed). Right-click to clear. Escape cancels.")
-    refreshers[#refreshers + 1] = function()
+        .. "Click, then press a key (modifiers allowed). Right-click to clear. Escape cancels. It works while MageButler is enabled and goes before the game's own binding for that key.")
+    Refreshes(button, function()
         if not (capture and capture.button == button) then
             button.label:SetText(BindingText(MB.db.keybinds[binding.key]))
         end
-    end
-    return button
+    end)
 end
 
 -------------------------------------------------------------------------------
 -- Pages
 -------------------------------------------------------------------------------
+local function whole(value) return tostring(math.floor(value + 0.5)) end
+local function percent(value) return math.floor(value * 100 + 0.5) .. "%" end
+
 builders.general = function(page)
     local function general() return MB.db.general end
     local function readiness() return MB.db.readiness end
 
-    Header(page, 0, "General Settings")
-    Checkbox(page, 0, -28, "Enable MageButler", "Turns the whole addon on or off for this character.",
+    SwitchCard(page, false, "Enable MageButler", "For this character", "Turns the whole addon on or off for this character.",
         Field("general", general, "enabled"))
-    Checkbox(page, COLUMN, -28, "Show Mage orb", "The orb opens the radial menu. /mb orb also toggles it.",
+    SwitchCard(page, false, "Show Mage orb", "Opens the menu, also /mb orb", "The orb opens the radial menu. /mb orb also toggles it.",
         Field("general", general, "showOrb"))
-    Checkbox(page, 0, -52, "Lock positions", "Prevents the orb and MageButler's panels from being dragged.",
+    SwitchCard(page, false, "Lock positions", "Nothing can be dragged", "Prevents the orb and MageButler's panels from being dragged.",
         Field("general", general, "lockPositions"))
-    Checkbox(page, COLUMN, -52, "Repeat notifications in chat", "Also prints MageButler's on-screen notifications to the chat frame.",
+    SwitchCard(page, false, "Notifications in chat", "Repeats them in the chat", "Also prints MageButler's on-screen notifications to the chat frame.",
         Field("general", general, "chatMessages"))
-    Checkbox(page, COLUMN, -76, "Clickable status dots on the orb",
-        "The two small dots on the orb's right edge: the upper one shows Buff Watch, the lower one the preparation check. Ticked, clicking the upper dot opens the Buff Watch player list and the lower dot the preparation checklist. Unticked, they only show their colour and a click on them counts as a click on the orb, so neither can be opened by accident.",
+    SwitchCard(page, false, "Clickable status dots", "A click opens their lists",
+        "The two small dots on the orb's right edge: the upper one shows Buff Watch, the lower one the preparation check. On, clicking the upper dot opens the Buff Watch player list and the lower dot the preparation checklist. Off, they only show their colour and a click on them counts as a click on the orb, so neither can be opened by accident.",
         Field("appearance", function() return MB.db.appearance end, "pipClicks"))
-
-    Slider(page, 0, -84, 200, "UI scale", "Scales the orb and the radial menu.", 0.6, 1.6, 0.05,
-        function(value) return math.floor(value * 100 + 0.5) .. "%" end,
-        Field("general", general, "uiScale"))
-    PanelButton(page, COLUMN, -102, "Reset positions", 130, "Moves the orb and MageButler's panels back to their default places.", function()
+    local positions = Card(page)
+    Titles(positions, "Positions", "Orb and panels back in place", 76)
+    PanelButton(positions, "Reset", 66, "Moves the orb and MageButler's panels back to their default places.", function()
         MB.Config:ResetPositions()
         Changed("all")
-    end)
+    end):SetPoint("RIGHT", -10, 0)
 
-    Header(page, -136, "Preparation Check")
-    Checkbox(page, 0, -164, "Show the preparation indicator",
-        "A small pip on the orb: green when you carry enough water, food, a mana gem and reagents. Click the pip for the checklist.",
+    Section(page, "Preparation")
+    SwitchCard(page, false, "Preparation check", "Green dot when you are stocked",
+        "The lower dot on the orb: green when you carry enough water, food, a mana gem and reagents. Click it for the checklist.",
         Field("readiness", readiness, "enabled"))
-    Checkbox(page, 0, -188, "Report on ready checks", "Shows the preparation result whenever a ready check starts.",
-        Field("readiness", readiness, "onReadyCheck"))
-    Checkbox(page, COLUMN, -188, "Warn when entering instances", "Shows what is missing when you walk into a dungeon or raid short of supplies.",
-        Field("readiness", readiness, "onInstance"))
-
-    Label(page, 0, -216, "Count towards ready", 10, "dim")
-    local function prepItems() return MB.db.readiness.items end
-    for i = 1, #PREP_GENERAL do
-        local key, label = PREP_GENERAL[i][1], PREP_GENERAL[i][2]
-        local column = (i - 1) % 4
-        local row = math.floor((i - 1) / 4)
-        Checkbox(page, column * 108, -234 - row * 24, label, PrepTip(key),
-            Field("readiness", prepItems, key))
+    local function checking() return MB.db.readiness.enabled end
+    local CHECK = "It is part of the preparation check, which is switched off."
+    Depends(SwitchCard(page, false, "Report on ready checks", "Shows what is missing", "Shows the preparation result whenever a ready check starts.",
+        Field("readiness", readiness, "onReadyCheck")), checking, CHECK)
+    Depends(SwitchCard(page, false, "Warn at the entrance", "Of a dungeon or raid", "Shows what is missing when you walk into a dungeon or raid short of supplies.",
+        Field("readiness", readiness, "onInstance")), checking, CHECK)
+    local parts = {}
+    for i = 1, #PREP do
+        local key = PREP[i][1]
+        local get, set = Field("readiness", function() return MB.db.readiness.items end, key)
+        parts[i] = { PREP[i][2], PrepTip(key), get, set }
     end
+    Depends(ChipCard(page, "What counts as ready", parts), checking, CHECK)
 
-    Header(page, -292, "Character Profile")
-    local profileText = Label(page, 0, -318, "", 11, "dim")
-
+    Section(page, "This character")
+    local profile = Card(page, true, 72)
+    local from = Label(profile, 10, -9, "Copy settings from", 13, "white", page.w - 20)
     local selected
-    local picker = PanelButton(page, 0, -340, "", 190, "Click to choose which character to copy from.", function(self)
-        local list = MB.Config:GetOtherProfiles()
-        if #list == 0 then return end
-        local index = 1
-        for i = 1, #list do
-            if list[i] == selected then index = i % #list + 1 end
-        end
-        selected = list[index]
-        self.label:SetText(selected)
-    end)
-    local copy = PanelButton(page, 198, -340, "Copy settings", 110, "Replaces this character's settings with the selected character's.", function()
+    local copy
+    local picker = Dropdown(profile, 300, "Copy settings from", "Every character has settings of its own. Choose whose to copy to this one.",
+        function()
+            local out = {}
+            for i, name in ipairs(MB.Config:GetOtherProfiles()) do out[i] = { name, name } end
+            return out
+        end,
+        function() return selected end,
+        function(value) selected = value end)
+    picker:SetPoint("TOPLEFT", 10, -36)
+    copy = PanelButton(profile, "Copy", 76, "Replaces this character's settings with those of the character chosen.", function()
         if selected and MB.Config:CopyFrom(selected) then
             MB:Print("settings copied from " .. selected .. ".")
         end
-    end)
-    PanelButton(page, 316, -340, "Reset defaults", 110, "Restores every MageButler setting for this character.", function()
+    end, true)
+    copy:SetPoint("LEFT", picker, "RIGHT", GAP, 0)
+    PanelButton(profile, "Reset to defaults", 126, "Restores every MageButler setting for this character.", function()
         MB.Config:Reset()
         MB:Print("settings reset to defaults.")
-    end)
-
-    refreshers[#refreshers + 1] = function()
-        profileText:SetText("Settings are saved per character: " .. MB.Config.key)
+    end):SetPoint("TOPRIGHT", -10, -36)
+    Refreshes(profile, function()
         local list = MB.Config:GetOtherProfiles()
         local found = false
         for i = 1, #list do
             if list[i] == selected then found = true end
         end
         if not found then selected = list[1] end
-        picker.label:SetText(selected or "No other characters yet")
+        picker.Refresh()
+        if not selected then picker.label:SetText("No other characters yet") end
         picker:SetEnabled(#list > 0)
         copy:SetEnabled(selected ~= nil)
-    end
+    end)
 
-    Label(page, 0, -404, "MageButler v" .. MB.version .. "  |cff8f9fc9by " .. MB.author .. "|r", 12)
     -- Set apart from the lines around it, since the client has no italic.
-    Theme:Fancy(Label(page, 0, -422, "Credit to Ski Infinite and Keen Mage for their help.", 10, "dim"), 13)
-    Label(page, 0, -438, "Your personal Mage assistant for WoW Forever.  /mb for commands.", 10, "dim")
+    Theme:Fancy(Label(page, 2, page.y - 8, "Credit to Ski Infinite and Keen Mage for their help.", 11, "dim"), 13)
+    page.y = page.y - 28
 end
 
 builders.radial = function(page)
     local function radial() return MB.db.radial end
     local function shown() return MB.db.radial.buttons end
-    local function whole(value) return tostring(math.floor(value + 0.5)) end
 
-    Header(page, 0, "Radial Menu")
-    Slider(page, 0, -30, 200, "Menu radius", "Distance of the buttons from the orb.", 50, 140, 2, whole,
-        Field("radial", radial, "radius"))
-    Slider(page, COLUMN, -30, 200, "Button size", "Size of the round buttons.", 28, 56, 2, whole,
-        Field("radial", radial, "buttonSize"))
+    local names = {
+        { "portals", "Portals" }, { "teleports", "Teleports" }, { "water", "Water" },
+        { "food", "Food" }, { "gem", "Mana Gem" }, { "trade", "Trade" },
+    }
+    local choices = {}
+    for i = 1, #names do
+        local get, set = Field("radial", shown, names[i][1])
+        choices[i] = { names[i][2], "Shows or hides this button on the menu.", get, set }
+    end
+    ChipCard(page, "Shown on the menu", choices)
 
-    Checkbox(page, 0, -78, "Menu animations", "A short fade when the menu opens, and a soft glow on a button as it is clicked.",
+    Section(page, "How it behaves")
+    SwitchCard(page, false, "Animations", "Opening, and a glow on a click", "The buttons fly out of the orb when the menu opens, with a soft glow on a button as it is clicked.",
         Field("radial", radial, "animations"))
-    Checkbox(page, COLUMN, -78, "Button labels", "Shows the name under each button.",
+    SwitchCard(page, false, "Names", "Under each button", "Shows the name under each button.",
         Field("radial", radial, "showLabels"))
-    Checkbox(page, 0, -102, "Inventory counts", "Shows how much water, food, gems and runes you carry on the buttons.",
+    SwitchCard(page, false, "Counts", "What you carry, on the buttons", "Shows how much water, food, gems and runes you carry on the buttons.",
         Field("radial", radial, "showCounts"))
-    Checkbox(page, COLUMN, -102, "Close after travelling", "Closes the menu after you pick a portal or teleport (outside combat).",
+    SwitchCard(page, false, "Close after travelling", "Out of combat", "Closes the menu after you pick a portal or teleport (outside combat).",
         Field("radial", radial, "closeAfterTravel"))
 
-    Header(page, -136, "Buttons")
-    local names = {
-        { "portals", "Portals" }, { "teleports", "Teleports" }, { "water", "Conjure Water" },
-        { "food", "Conjure Food" }, { "gem", "Mana Gem" }, { "trade", "Trade" },
-    }
-    for i = 1, #names do
-        local column = (i - 1) % 3
-        local row = math.floor((i - 1) / 3)
-        Checkbox(page, column * 145, -164 - row * 24, names[i][2], "Shows or hides this button on the radial menu.",
-            Field("radial", shown, names[i][1]))
+    Section(page, "Keys")
+    for _, binding in ipairs(MB.RadialMenu.BINDINGS) do
+        KeyCard(page, binding)
     end
-
-    Header(page, -222, "Keybindings")
-    local bindings = MB.RadialMenu.BINDINGS
-    for i = 1, #bindings do
-        local column = (i - 1) % 2
-        local row = math.floor((i - 1) / 2)
-        KeybindRow(page, column * KEY_COLUMN, -250 - row * 26, bindings[i])
-    end
-    Note(page, -334, "Spells are always cast by your own key press or click. Keys set here work while MageButler is enabled and override the game's binding for the same key.")
 end
-
 
 builders.buffwatch = function(page)
     local function watch() return MB.db.buffwatch end
-    local RIGHT = COLUMN
+    local function on() return MB.db.buffwatch.enabled end
+    local OFF = "Buff Watch is switched off, at the top of this page."
+    --- Everything but the first switch waits for that one, and some for another.
+    local function Needs(card, key, why)
+        Depends(card, function() return on() and (not key or MB.db.buffwatch[key]) end,
+            why and (why .. " It also needs Buff Watch itself.") or OFF)
+    end
+    local function Switch(title, note, tooltip, key)
+        local card = SwitchCard(page, false, title, note, tooltip, Field("buffwatch", watch, key))
+        if key ~= "enabled" then Needs(card) end
+    end
 
-    Header(page, 0, "Buff Watch")
-    Checkbox(page, 0, -28, "Enable Buff Watch",
-        "Watches you and your group for missing or expiring Arcane Intellect and Arcane Brilliance. Right-click the orb to cast the recommended buff.",
-        Field("buffwatch", watch, "enabled"))
-    Checkbox(page, RIGHT, -28, "Orb status indicator",
-        "A pip on the orb: green when everyone is buffed, yellow when buffs are expiring or a stronger rank could be given, red when players are missing Intellect, grey when there is nothing to watch.",
-        Field("buffwatch", watch, "orbIndicator"))
-    Checkbox(page, 0, -52, "Watch in parties", "Monitor party members.", Field("buffwatch", watch, "party"))
-    Checkbox(page, RIGHT, -52, "Watch in raids", "Monitor every raid member, up to 40 players.", Field("buffwatch", watch, "raid"))
-    Checkbox(page, 0, -76, "Watch while solo", "When you are not grouped, right-clicking the orb buffs you.", Field("buffwatch", watch, "solo"))
+    Switch("Buff Watch", "Right-click the orb to buff",
+        "Watches you and your group for missing or expiring Arcane Intellect and Arcane Brilliance. Right-click the orb to cast the recommended buff.", "enabled")
+    Switch("Dot on the orb", "Green when all are buffed",
+        "The upper dot on the orb: green when everyone is buffed, yellow when buffs are expiring or a stronger rank could be given, red when players are missing Intellect, grey when there is nothing to watch.", "orbIndicator")
+    Switch("In parties", "Every member", "Monitor party members.", "party")
+    Switch("In raids", "Up to 40 players", "Monitor every raid member, up to 40 players.", "raid")
+    Switch("While alone", "Buffs yourself", "When you are not grouped, right-clicking the orb buffs you.", "solo")
 
-    Header(page, -106, "Buff Selection")
-    Label(page, 0, -138, "Party threshold", 12, nil, 124)
-    NumberBox(page, 130, -134, 44, "Party threshold",
+    Section(page, "Which buff")
+    Switch("Prefer Arcane Brilliance", "From the numbers below on",
+        "Use Arcane Brilliance when the number below is reached, it is learned and you carry Arcane Powder.", "preferBrilliance")
+    Switch("Fall back to Intellect", "Without Arcane Powder",
+        "Without Arcane Powder, buff players one at a time instead of doing nothing.", "fallbackIntellect")
+    Needs(NumberCard(page, "In a party", "Players who need it",
         "In a party, use Arcane Brilliance once this many players need Intellect. Below that, players are buffed one at a time.", 1, 5,
-        Field("buffwatch", watch, "partyThreshold"))
-    Label(page, RIGHT, -138, "Raid threshold", 12, nil, 124)
-    NumberBox(page, RIGHT + 130, -134, 44, "Raid threshold",
+        Field("buffwatch", watch, "partyThreshold")), "preferBrilliance", "Only counts with Prefer Arcane Brilliance on.")
+    Needs(NumberCard(page, "In a raid", "Players who need it",
         "In a raid, use Arcane Brilliance once this many players need Intellect. Below that, players are buffed one at a time.", 1, 40,
-        Field("buffwatch", watch, "raidThreshold"))
-    Checkbox(page, 0, -162, "Prefer Arcane Brilliance", "Use Arcane Brilliance when the threshold is reached, it is learned and you carry Arcane Powder.",
-        Field("buffwatch", watch, "preferBrilliance"))
-    Checkbox(page, RIGHT, -162, "Fall back to Arcane Intellect", "Without Arcane Powder, buff players one at a time instead of doing nothing.",
-        Field("buffwatch", watch, "fallbackIntellect"))
-    Checkbox(page, 0, -186, "Upgrade weaker ranks",
-        "Counts a player carrying a weaker rank of Intellect than you could give them as needing a rebuff, as when a lower-level Mage has buffed the group. Turn this off to treat any rank as good enough.",
-        Field("buffwatch", watch, "upgradeWeaker"))
-    Checkbox(page, 0, -210, "Match the player's level",
-        "Buffs a low-level player with the strongest rank their level can receive, instead of your own best rank, which the game would refuse. Turn this off to always cast your highest rank.",
-        Field("buffwatch", watch, "matchLevel"))
-    Label(page, RIGHT, -190, "Brilliance covers", 12, nil, 104)
-    Dropdown(page, RIGHT + 110, -186, 104, "Arcane Brilliance covers",
-        "Whether one cast reaches the target's group or the whole raid. Automatic reads the spell's own description.",
+        Field("buffwatch", watch, "raidThreshold")), "preferBrilliance", "Only counts with Prefer Arcane Brilliance on.")
+    Switch("Upgrade weaker ranks", "From a lower Mage",
+        "Counts a player carrying a weaker rank of Intellect than you could give them as needing a rebuff, as when a lower-level Mage has buffed the group. Turn this off to treat any rank as good enough.", "upgradeWeaker")
+    Switch("Match their level", "The best rank they can take",
+        "Buffs a low-level player with the strongest rank their level can receive, instead of your own best rank, which the game would refuse. Turn this off to always cast your highest rank.", "matchLevel")
+    Needs(DropCard(page, true, "Brilliance covers", "Automatic reads the spell's own description",
+        "Whether one cast reaches the target's group or the whole raid. Automatic reads the spell's own description.", 130,
         { { "auto", "Automatic" }, { "group", "Target's group" }, { "raid", "Whole raid" } },
-        Field("buffwatch", watch, "scope"))
+        Field("buffwatch", watch, "scope")))
 
-    Header(page, -240, "Duration and Targets")
-    Checkbox(page, 0, -268, "Watch for expiring buffs", "Count a buff that is about to run out as needing a rebuff.",
-        Field("buffwatch", watch, "watchExpiry"))
-    Label(page, RIGHT, -272, "Rebuff at (minutes)", 12, nil, 124)
-    NumberBox(page, RIGHT + 130, -268, 44, "Rebuff threshold", "A buff with less than this many minutes left counts as expiring. Longer buffs are left alone.", 1, 30,
-        Field("buffwatch", watch, "rebuffMinutes"))
-    Checkbox(page, 0, -292, "Ignore offline players", "Players who are disconnected are not counted.", Field("buffwatch", watch, "ignoreOffline"))
-    Checkbox(page, RIGHT, -292, "Ignore dead players", "Dead players and ghosts are not counted.", Field("buffwatch", watch, "ignoreDead"))
-    Checkbox(page, 0, -316, "Skip unavailable players", "Players in another zone or too far away to be seen are not counted.",
-        Field("buffwatch", watch, "skipUnavailable"))
-    Checkbox(page, RIGHT, -316, "Missing before expiring", "Buff players with no Intellect at all before refreshing buffs that are running out.",
-        Field("buffwatch", watch, "missingFirst"))
-    Checkbox(page, 0, -340, "Mana users only", "Leave Warriors and Rogues out of the count: Intellect does nothing for a class with no mana.", Field("buffwatch", watch, "manaUsersOnly"))
+    Section(page, "Who and when")
+    Switch("Expiring buffs", "Count as needing one", "Count a buff that is about to run out as needing a rebuff.", "watchExpiry")
+    Needs(NumberCard(page, "Minutes left", "Fewer than this is expiring",
+        "A buff with less than this many minutes left counts as expiring. Longer buffs are left alone.", 1, 30,
+        Field("buffwatch", watch, "rebuffMinutes")), "watchExpiry", "Only counts with Expiring buffs on.")
+    Switch("Ignore offline", "Disconnected players", "Players who are disconnected are not counted.", "ignoreOffline")
+    Switch("Ignore dead", "And ghosts", "Dead players and ghosts are not counted.", "ignoreDead")
+    Switch("Skip out of reach", "Other zone or too far", "Players in another zone or too far away to be seen are not counted.", "skipUnavailable")
+    Switch("Missing first", "Before expiring ones", "Buff players with no Intellect at all before refreshing buffs that are running out.", "missingFirst")
+    Switch("Only mana users", "No Warriors or Rogues", "Leave Warriors and Rogues out of the count: Intellect does nothing for a class with no mana.", "manaUsersOnly")
 
-    Header(page, -370, "Display")
-    Checkbox(page, 0, -398, "Orb warning colours", "Tints the orb's ring yellow or red while buffs need attention.",
-        Field("buffwatch", watch, "orbColors"))
-    Checkbox(page, RIGHT, -398, "Coverage counter", "Shows group coverage such as 32/40 above the orb.",
-        Field("buffwatch", watch, "showCounter"))
-    Checkbox(page, 0, -422, "Names in tooltip", "Lists the players who need a buff in the orb's tooltip.",
-        Field("buffwatch", watch, "tooltipNames"))
-    Label(page, RIGHT, -426, "Notifications", 12, nil, 104)
-    Dropdown(page, RIGHT + 110, -422, 104, "Buff Watch notifications",
-        "Where Buff Watch says what a right-click cast, or why it did nothing.",
+    Section(page, "Display")
+    Switch("Color of the orb", "Yellow or red when needed", "Tints the orb's ring yellow or red while buffs need attention.", "orbColors")
+    Switch("Coverage", "Such as 32/40 above the orb", "Shows how much of the group is buffed, such as 32/40, above the orb.", "showCounter")
+    Switch("Names in the tooltip", "Who needs a buff", "Lists the players who need a buff in the orb's tooltip.", "tooltipNames")
+    Needs(DropCard(page, false, "Messages", "What was cast, or not",
+        "Where Buff Watch says what a right-click cast, or why it did nothing.", 100,
         { { "toast", "On screen" }, { "chat", "Chat" }, { "off", "Off" } },
-        Field("buffwatch", watch, "notify"))
+        Field("buffwatch", watch, "notify")))
 end
 
 builders.reagents = function(page)
     local Reagents = MB.Reagents
     local function reagents() return MB.db.reagents end
 
-    Header(page, 0, "Reagent Restocking")
-    Checkbox(page, 0, -28, "Restock automatically at reagent vendors",
-        "When a merchant who sells your reagents is opened, MageButler buys up to each target.",
+    SwitchCard(page, true, "Restock at vendors", "When their window opens",
+        "When a merchant who sells your reagents is opened, MageButler buys up to each target. Purchases never go past the target, your free bag space, your gold or the spending limit.",
         Field("reagents", reagents, "enabled"))
 
-    local columns = { 0, 190, 252, 314, 392 }
-    Label(page, columns[1] + 25, -64, "Reagent", 10, "dim")
-    Label(page, columns[2], -64, "Target", 10, "dim")
-    Label(page, columns[3], -64, "Warn at", 10, "dim")
-    Label(page, columns[4], -64, "Max gold", 10, "dim")
-    Label(page, columns[5], -64, "Confirm", 10, "dim")
+    local card = Card(page, true, 34 + #Reagents.ORDER * 38 + 6)
+    local X = { buy = 232, carry = 294, warn = 356, gold = 418, ask = 492 }
+    local function Head(x, width, text)
+        local label = Label(card, x, -10, text, 11, "dim", width)
+        label:SetJustifyH("CENTER")
+    end
+    Label(card, 10, -10, "Reagent", 11, "dim")
+    Head(X.buy - 15, 64, "Restock")
+    Head(X.carry - 8, 64, "Carry")
+    Head(X.warn - 8, 64, "Warn at")
+    Head(X.gold - 8, 64, "Most gold")
+    Head(X.ask - 15, 64, "Ask first")
 
     for i, key in ipairs(Reagents.ORDER) do
-        local y = -84 - (i - 1) * 30
+        local row, y = ReagentRow(card, -32 - (i - 1) * 38, 38), -2
         local function item() return MB.db.reagents.items[key] end
-
-        local check = Checkbox(page, columns[1], y, Reagents:Name(key),
-            "Track and restock this reagent. It is left alone until you are high enough and have learned a spell that uses it.",
-            Field("reagents", item, "enabled"))
-        -- The longest name plus its reason would otherwise run under the
-        -- Target box, so the label is held inside its own column.
-        check.text:SetWidth(columns[2] - 33)
-        check.text:SetWordWrap(false)
-        refreshers[#refreshers + 1] = function()
+        local name = Reagents:Name(key)
+        Label(row, 10, y - 1, name, 13, "white", X.buy - 26)
+        local why = Label(row, 10, y - 17, "", 11, "dim", X.buy - 26)
+        Refreshes(why, function()
             -- Say why a reagent is being left alone, rather than silently
             -- doing nothing on a Mage who is not high enough yet.
-            local name = Reagents:Name(key)
             local reason = Reagents:InactiveReason(key)
-            if reason == "talent" then
-                name = name .. "  |cff8f9fc9(not needed)|r"
-            elseif reason == "level" then
-                name = name .. "  |cff8f9fc9(lvl " .. Reagents:MinLevel(key) .. ")|r"
-            elseif reason == "spell" then
-                name = name .. "  |cff8f9fc9(unlearned)|r"
-            end
-            check.text:SetText(name)
-            -- The clickable area follows the drawn label, never past it.
-            check:SetHitRectInsets(0, -(math.min(check.text:GetStringWidth(), check.text:GetWidth()) + 8), 0, 0)
+            why:SetText(reason == "talent" and "Not needed with your talents"
+                or reason == "spell" and "Its spell is not learned yet"
+                or reason == "level" and ("From level " .. Reagents:MinLevel(key))
+                or "From level " .. Reagents:MinLevel(key))
+        end)
+
+        local function Box(x, title, tooltip, most, field)
+            NumberBox(row, 48, title, tooltip, 0, most, Field("reagents", item, field)):SetPoint("TOPLEFT", x, y - 3)
         end
-
-        NumberBox(page, columns[2], y + 1, 48, "Target", "How many to carry after restocking.", 0, 200,
-            Field("reagents", item, "target"))
-        NumberBox(page, columns[3], y + 1, 48, "Low-stock warning", "Warn when you carry this many or fewer.", 0, 200,
-            Field("reagents", item, "warn"))
-        NumberBox(page, columns[4], y + 1, 48, "Spending limit", "Most gold to spend on this reagent per vendor visit. 0 means no limit.", 0, 999,
-            Field("reagents", item, "maxSpend"))
-        Checkbox(page, columns[5] + 12, y, nil, "Ask before buying this reagent.",
+        Box(X.carry, name .. ": carry", "How many to carry after restocking. What is in your bags is counted first.", 200, "target")
+        Box(X.warn, name .. ": warn at", "Warn when you carry this many or fewer.", 200, "warn")
+        Box(X.gold, name .. ": most gold", "Most gold to spend on this reagent per vendor visit. 0 means no limit.", 999, "maxSpend")
+        BareSwitch(row, X.ask, y - 3, name .. ": ask first", "Ask before buying this reagent.",
             Field("reagents", item, "confirm"))
+        BareSwitch(row, X.buy, y - 3, name .. ": restock",
+            "Track and restock this reagent. It is left alone until you are high enough and have learned a spell that uses it.",
+            Field("reagents", item, "enabled"))
     end
-
-    Note(page, -184, "Rune of Teleportation is used from level 20, Rune of Portals from 40 and Arcane Powder from 56; until then they are left alone. Purchases never go past the target, your free bag space, your gold or the spending limit. Reagents already in your bags are counted first.")
 end
 
 builders.conjuring = function(page)
     local function conjuring() return MB.db.conjuring end
 
-    Header(page, 0, "Conjuring")
-    Label(page, 0, -34, "Water to carry", 12, nil, 114)
-    NumberBox(page, 120, -30, 52, "Water target", "Counted in items (20 is one full stack). Used by the preparation check. 0 turns tracking off.", 0, 400,
+    NumberCard(page, "Water", "How many to carry", "Counted in items (20 is one full stack). Used by the preparation check. 0 turns tracking off.", 0, 400,
         Field("conjuring", conjuring, "waterTarget"))
-    Label(page, COLUMN, -34, "Food to carry", 12, nil, 114)
-    NumberBox(page, COLUMN + 120, -30, 52, "Food target", "Counted in items (20 is one full stack). 0 turns tracking off.", 0, 400,
+    NumberCard(page, "Food", "How many to carry", "Counted in items (20 is one full stack). 0 turns tracking off.", 0, 400,
         Field("conjuring", conjuring, "foodTarget"))
-
-    Checkbox(page, 0, -64, "Keep a mana gem ready", "Counts a missing mana gem as unprepared.",
+    SwitchCard(page, false, "Mana gem", "Not ready without one", "Counts a missing mana gem as unprepared. The Mana Gem button conjures the strongest gem you are not carrying; right-click uses your best gem.",
         Field("conjuring", conjuring, "wantGem"))
-    Checkbox(page, COLUMN, -64, "Warn when supplies run out", "A short notification the moment your last conjured water or food is gone.",
+    SwitchCard(page, false, "Warn when it runs out", "Last water or food is gone", "A short notification the moment your last conjured water or food is gone.",
         Field("conjuring", conjuring, "warnMissing"))
-
-    Note(page, -94, "The radial buttons cast the highest rank you have learned, unless you have right-clicked one to step down a rank. The Mana Gem button conjures the strongest gem you are not carrying; right-click uses your best gem. MageButler never casts on its own.")
 end
 
 builders.trading = function(page)
     local function trade() return MB.db.trade end
 
-    Header(page, 0, "Trade Assistant")
-    Checkbox(page, 0, -28, "Fill trades automatically",
-        "When a trade window opens, offers conjured water and food for the matching preset. Hold Shift as the trade opens to skip it once.",
+    SwitchCard(page, false, "Fill trades", "As the window opens",
+        "When a trade window opens, offers conjured water and food for whoever it is, once per trade and only into empty slots. MageButler never accepts a trade for you. Hold Shift as the trade opens to skip it once.",
         AutoTradeField())
-    Checkbox(page, COLUMN, -28, "Show Fill Trade button", "Adds a Fill Trade button above the trade window for filling by hand.",
+    SwitchCard(page, false, "Fill Trade button", "Above the trade window", "Adds a Fill Trade button above the trade window for filling by hand.",
         Field("trade", trade, "showFillButton"))
-    Checkbox(page, COLUMN, -52, "Hold Shift to skip a trade",
+    Depends(SwitchCard(page, false, "Shift skips a trade", "Held as it opens",
         "While you hold Shift as a trade window opens, nothing is offered automatically. The Fill Trade button still works, since clicking it is asking for it.",
-        Field("trade", trade, "shiftSkips"))
-    Checkbox(page, 0, -52, "Match the player's level",
+        Field("trade", trade, "shiftSkips")), function() return MB.db.trade.enabled end,
+        "Trades are not filled by themselves, so there is nothing to skip.")
+    SwitchCard(page, false, "Match their level", "The best they can use",
         "Offers the best rank the other player is high enough to eat or drink. Ranks above their level are left in your bags.",
         Field("trade", trade, "usableOnly"))
 
-    -- One table of plain numbers per class; the selector picks whose table
-    -- is shown: party members, raid members or everyone else.
+    -- One table of plain numbers per class; the list picks whose table is
+    -- shown: party members, raid members or everyone else.
+    local classColors = _G.RAID_CLASS_COLORS
+    local classes = MB.Config.CLASSES
+    local perColumn = math.ceil(#classes / 2)
+    local card = Card(page, true, 66 + perColumn * 30 + 6)
     local selected = "party"
     local boxes = {}
-    Label(page, 0, -90, "Amounts for", 12, nil, 86)
-    Dropdown(page, 92, -86, 130, "Amounts for",
+    Label(card, 10, -15, "Amounts for", 13, "white", 90)
+    Dropdown(card, 140, "Amounts for",
         "Which set of numbers the table below shows and edits. Each kind of trade partner has its own.",
         { { "party", "Party members" }, { "raid", "Raid members" }, { "other", "Other players" } },
         function() return selected end,
@@ -890,180 +906,146 @@ builders.trading = function(page)
             -- A number still being typed belongs to the table it was typed
             -- under: it is taken now, before the selection moves on.
             for i = 1, #boxes do
-                local box = boxes[i]
-                if box and box.HasFocus and box:HasFocus() then box:ClearFocus() end
+                if boxes[i]:HasFocus() then boxes[i]:ClearFocus() end
             end
             selected = value
-            -- Which table is on screen is this panel's own business: nothing
-            -- in the saved settings changed, so nobody else is told.
-            Refresh() -- redraws the table for the new selection
-        end)
-    PanelButton(page, 232, -86, "Standard numbers", 130,
+            Refresh() -- nothing saved has changed: only this table is redrawn
+        end):SetPoint("TOPLEFT", 106, -10)
+    PanelButton(card, "Standard numbers", 130,
         "Puts every number in all three tables back to MageButler's standard amounts.", function()
             MB.Config:ResetTradeAmounts()
-        end)
+        end):SetPoint("TOPRIGHT", -10, -10)
 
-    local classColors = _G.RAID_CLASS_COLORS
-    local classes = MB.Config.CLASSES
-    local perColumn = math.ceil(#classes / 2)
     for column = 0, 1 do
-        local x = column * 222
-        Label(page, x, -118, "Class", 10, "dim")
-        Label(page, x + 96, -118, "Water", 10, "dim")
-        Label(page, x + 146, -118, "Food", 10, "dim")
+        local x = 10 + column * 276
+        Label(card, x, -46, "Class", 11, "dim")
+        Label(card, x + 124, -46, "Water", 11, "dim", 56):SetJustifyH("CENTER")
+        Label(card, x + 188, -46, "Food", 11, "dim", 56):SetJustifyH("CENTER")
     end
     for i, class in ipairs(classes) do
-        local column = (i > perColumn) and 1 or 0
-        local x = column * 222
-        local y = -136 - ((i - 1) % perColumn) * 24
+        local x = 10 + ((i > perColumn) and 1 or 0) * 276
+        local y = -64 - ((i - 1) % perColumn) * 30
         local function row() return MB.db.trade.amounts[selected][class] end
         local name = MB.Trade:ClassName(class)
 
-        local label = Label(page, x, y - 4, name, 12, nil, 88)
+        local label = Theme:Text(card, 13)
+        label:SetPoint("TOPLEFT", x, y - 5)
+        label:SetText(name)
         local colour = classColors and classColors[class]
         if colour and colour.r then
             label:SetTextColor(colour.r, colour.g, colour.b)
         end
-        boxes[#boxes + 1] = NumberBox(page, x + 96, y, 44, name .. ": water",
-            "Items of conjured water to offer a " .. name .. " (20 is one full stack). 0 offers none.", 0, 120,
-            Field("trade", row, "water"))
-        boxes[#boxes + 1] = NumberBox(page, x + 146, y, 44, name .. ": food",
-            "Items of conjured food to offer a " .. name .. " (20 is one full stack). 0 offers none.", 0, 120,
-            Field("trade", row, "food"))
-    end
-
-    local status = Label(page, 0, -264, "", 11)
-    status:SetWidth(PAGE_WIDTH)
-    status:SetWordWrap(true)
-    refreshers[#refreshers + 1] = function()
-        if MB.Trade:IsAutoBlocked() then
-            status:SetText("|cffffbf40This client refused automatic filling, so it is paused. The Fill Trade button still works. Tick the box above to try again.|r")
-        else
-            status:SetText("")
+        local function Box(at, what, key)
+            local box = NumberBox(card, 48, name .. ": " .. what,
+                "Items of conjured " .. what .. " to offer a " .. name .. " (20 is one full stack, and a trade has six slots). 0 offers none.", 0, 120,
+                Field("trade", row, key))
+            box:SetPoint("TOPLEFT", x + at, y)
+            boxes[#boxes + 1] = box
         end
+        Box(128, "water", "water")
+        Box(192, "food", "food")
     end
 
-    Note(page, -304, "Numbers are items, not stacks. Only the strongest rank you carry is handed over, so older leftovers stay in your bags. Only conjured water and food are ever offered, only into empty trade slots, and only once per trade. MageButler never accepts a trade for you. A trade window has six slots, so at most six stacks fit.")
+    Refreshes(card, function()
+        local refused = MB.Trade:IsAutoBlocked()
+        page.about:SetText(refused and "The game refused to fill a trade by itself. Use the button, or switch it on again."
+            or page.aboutText)
+        if refused then page.about:SetTextColor(Theme:Color("warn")) else Style:TintText(page.about, "dim") end
+    end)
 end
 
 builders.announce = function(page)
     local Announce = MB.Announce
     local function announce() return MB.db.announce end
+    local function telling() return MB.db.announce.enabled end
+    local OFF = "Announcements are switched off, at the top of this page."
 
-    --- get/set for one of the messages.
-    local function Message(key)
-        return function()
-            return MB.db.announce[key]
-        end, function(value)
-            Announce:SetMessage(key, value)
-        end
+    --- A card with one of the messages and, under it, what would be said. The
+    --- preview follows the typing.
+    local function Message(title, tooltip, kind, key)
+        local card = Card(page, true, 100)
+        Label(card, 10, -9, title, 13, "white", page.w - 20)
+        local says = Label(card, 10, -62, "", 12, "dim", page.w - 20)
+        says:SetHeight(32)
+        says:SetJustifyV("TOP")
+        says:SetWordWrap(true)
+        local function Say(typed) says:SetText("Says: " .. Announce:Preview(kind, typed)) end
+        TextBox(card, page.w - 20, title, tooltip .. " A message is cut at 255 characters.", Say,
+            function() return MB.db.announce[key] end,
+            function(value) Announce:SetMessage(key, value) end):SetPoint("TOPLEFT", 10, -30)
+        Refreshes(card, function() Say() end)
+        return card
     end
 
-    --- The line showing what would actually be said. It follows the typing.
-    --- `lines` is how many it is given room for; a message long enough to
-    --- wrap needs two.
-    local function Preview(y, kind, lines)
-        Label(page, 0, y, "Preview", 10, "dim")
-        local text = Label(page, 0, y - 15, "", 11)
-        text:SetSize(PAGE_WIDTH, (lines or 2) * 16)
-        text:SetJustifyV("TOP")
-        text:SetWordWrap(true)
-        text:SetSpacing(2)
-        refreshers[#refreshers + 1] = function()
-            text:SetText(Announce:Preview(kind))
-        end
-        return function(typed)
-            text:SetText(Announce:Preview(kind, typed))
-        end
+    local function Channel(key, note, where)
+        Depends(DropCard(page, true, "Announce in", note,
+            "Where your portal is announced " .. where .. ". Party and raid chat only reach your group, and nothing is said when the channel would reach nobody.",
+            130, Announce.CHANNELS, Field("announce", announce, key)), telling, OFF)
     end
 
-    Header(page, 0, "Portal Announcements")
-    Checkbox(page, 0, -28, "Announce my portals",
+    SwitchCard(page, true, "Announce my portals", "Once for each, and never for one that failed",
         "Says in chat that your portal is open. A portal that is interrupted or cancelled is never announced, and one cast is announced once.",
         Field("announce", announce, "enabled"))
-    --- The channel for one of the two places, with a word on how it is said there.
-    local HOW_X = 222   -- just past the cycle button, which ends at 210
-    local function Channel(y, key, where, how)
-        Label(page, 0, y - 4, "Announce in", 12, nil, 86)
-        Dropdown(page, 92, y, 118, "Announce in",
-            "Where your portal is announced " .. where .. ". Party and raid chat only reach your group, and nothing is said when the channel would reach nobody.",
-            Announce.CHANNELS, Field("announce", announce, key))
-        -- Held inside the page: uncapped, this ran past the right edge.
-        Label(page, HOW_X, y - 5, how, 10, "dim", PAGE_WIDTH - HOW_X)
-    end
+    Depends(Message("When the portal opens",
+        "What is said once your portal is open. {portal} becomes the destination, {player} your name and {spell} the spell's full name. Empty the box to get the standard text back.",
+        "portal", "text"), telling, OFF)
 
     -- Where the game lets an addon speak unprompted: said as the portal opens.
-    Header(page, -58, "In Dungeons and Raids")
-    Channel(-82, "channelInstance", "inside a dungeon or raid", "by itself, as the portal opens")
-    local showPortal = Preview(-134, "portal")
-    TextBox(page, 0, -108, PAGE_WIDTH, "Message when the portal opens",
-        "What is said once your portal is open. {portal} becomes the destination, {player} your name and {spell} the spell's full name. Empty the box to get the standard text back.",
-        200, showPortal, Message("text"))
+    Section(page, "In dungeons and raids")
+    Channel("channelInstance", "By itself, as the portal opens", "inside a dungeon or raid")
 
     -- Where /say and /yell need the player's own click.
-    Header(page, -188, "Out in the World")
-    Channel(-212, "channelWorld", "out in the world", "/say and /yell need your click")
-    Checkbox(page, 0, -238, "Announce as I start casting",
-        "Ticked, it is said as you click the destination in MageButler's menu, before the cast has finished, in the words below. Nothing is said if the spell is on cooldown or you are moving. Unticked, a button appears when the portal opens and your click on it sends the message above. A portal cast any other way always gets the button.",
-        Field("announce", announce, "atStart"))
-    local showStart = Preview(-288, "start", 1)
-    TextBox(page, 0, -262, PAGE_WIDTH, "Message as the cast starts",
-        "What is said at that click, for a portal. The same placeholders work here.",
-        200, showStart, Message("startText"))
+    Section(page, "Out in the world")
+    Channel("channelWorld", "Say and yell need your own click", "out in the world")
+    Depends(SwitchCard(page, true, "As I start casting", "Otherwise a button appears when the portal opens",
+        "On, it is said as you click the destination in MageButler's menu, before the cast has finished, in the words below. Nothing is said if the spell is on cooldown or you are moving. Off, a button appears when the portal opens and your click on it sends the message above. A portal cast any other way always gets the button.",
+        Field("announce", announce, "atStart")), telling, OFF)
+    Depends(Message("When the cast starts", "What is said at that click, for a portal. The same placeholders work here.",
+        "start", "startText"), function() return telling() and MB.db.announce.atStart end,
+        "These words are only said with As I start casting on, and announcements themselves.")
 
-    Header(page, -326, "Your Own Teleports")
-    Checkbox(page, 0, -352, "Announce my own teleports too",
+    Section(page, "Your own teleports")
+    Depends(SwitchCard(page, true, "Announce teleports", "Wherever you are",
         "Also says so when you teleport yourself, in the words below, wherever you are. Off, only portals are announced.",
-        Field("announce", announce, "teleports"))
-    local showTeleport = Preview(-404, "teleport")
-    TextBox(page, 0, -378, PAGE_WIDTH, "Teleport message",
-        "What is said when you teleport yourself, if that is switched on. The same placeholders work here.",
-        200, showTeleport, Message("teleportText"))
-
-    Note(page, -458, "{portal} is the destination, {player} is you, {spell} the spell's full name. A message is cut at 255 characters.")
+        Field("announce", announce, "teleports")), telling, OFF)
+    Depends(Message("When you teleport", "What is said when you teleport yourself, if that is switched on. The same placeholders work here.",
+        "teleport", "teleportText"), function() return telling() and MB.db.announce.teleports end,
+        "These words are only said with Announce teleports on, and announcements themselves.")
 end
 
--- Appearance, which carries the menu's arrangement as well.
---
--- The arrangement and its sizes were a page of their own for a day. They are
--- here because this is the page a player opens to change what MageButler
--- looks like, and the shape of the menu is the largest part of that; two
--- pages meant choosing between them first.
---
--- It ends near -486 of the page's 504. A preview of the arrangement sat
--- under that for a day and was taken out: drawn at a fifth of its size it
--- said little the names did not, and it cost the whole window 104 pixels of
--- height to carry.
---
--- Everything in the layout half is stored under `radial` and fires
--- Changed("radial"). Radial:Apply only rebuilds the menu for nil, "all",
--- "general" or "radial", so a section of its own would fire an event nothing
--- acts on and changing the arrangement would appear to do nothing at all.
 builders.appearance = function(page)
     local function appearance() return MB.db.appearance end
-    local function whole(value) return tostring(math.floor(value + 0.5)) end
 
-    Header(page, 0, "Appearance")
-    Label(page, 0, -34, "Accent colour", 12, nil, 114)
-    local accent = PanelButton(page, 120, -29, "", 130, "Click to cycle through the accent colours.", function()
-        local order = Theme.accentOrder
-        local index = 1
-        for i = 1, #order do
-            if order[i] == MB.db.appearance.accent then index = i % #order + 1 end
-        end
-        MB.db.appearance.accent = order[index]
-        Changed("appearance")
-    end)
-    refreshers[#refreshers + 1] = function()
-        accent.label:SetText(Theme.accentNames[MB.db.appearance.accent] or Theme.accentNames.arcane)
-        accent.label:SetTextColor(Theme:Accent())
+    -- Each colour theme on a button in its own colours.
+    local card = Card(page, true, 94)
+    Label(card, 10, -9, "Color theme", 13, "white", page.w - 20)
+    local width = (page.w - 20 - 4 * GAP) / 5
+    local swatches = {}
+    for i, theme in ipairs(Style.THEMES) do
+        local swatch = Theme:CreateButton(card, theme.name, width, 24)
+        swatch:SetPoint("TOPLEFT", 10 + ((i - 1) % 5) * (width + GAP), -32 - math.floor((i - 1) / 5) * 29)
+        swatch.label:ClearAllPoints()
+        swatch.label:SetPoint("LEFT", 26, -0.5)
+        local dot = swatch:CreateTexture(nil, "ARTWORK")
+        dot:SetTexture(MB.MEDIA .. "dot.tga")
+        dot:SetSize(12, 12)
+        dot:SetPoint("LEFT", 9, 0)
+        dot:SetVertexColor(Style.Hex(theme.accent))
+        swatch:SetScript("OnClick", function()
+            MB.db.appearance.theme = theme.name
+            Changed("appearance")
+        end)
+        swatches[i] = swatch
     end
+    Refreshes(card, function()
+        for i, swatch in ipairs(swatches) do
+            Style:Tint(swatch.fill, Style.THEMES[i] == Style.theme and "primary" or "control")
+        end
+    end)
 
-    Slider(page, 0, -66, 200, "Panel opacity", "Background opacity of the submenus and this panel.", 0.5, 1, 0.05,
-        function(value) return math.floor(value * 100 + 0.5) .. "%" end,
+    SliderCard(page, "Opacity of windows", "How solid the lists, the panels and this window are. Texts and buttons stay as they are.", 0.5, 1, 0.05, percent,
         Field("appearance", appearance, "panelAlpha"))
-
-    Slider(page, COLUMN, -66, 200, "Close the menu after",
+    SliderCard(page, "Close the menu after",
         "Shuts the menu by itself once this many seconds pass with the pointer off it. Resting on the orb, a button or an open list starts the count again. Never closes it during a fight.",
         0, 30, 1,
         function(value)
@@ -1071,70 +1053,119 @@ builders.appearance = function(page)
             return value == 0 and "Never" or (value .. "s")
         end,
         Field("appearance", appearance, "autoClose"))
-
-    Checkbox(page, 0, -112, "Orb glow", "A soft halo behind the orb while something needs your attention: players to buff, or supplies running short. Dark when all is well.",
+    SwitchCard(page, false, "Orb glow", "While something needs you", "A soft halo behind the orb while something needs your attention: players to buff, or supplies running short. Dark when all is well.",
         Field("appearance", appearance, "glow"))
-    Checkbox(page, COLUMN, -112, "Status animations",
-        "The status pips on the orb pulse while something needs attention, and the orb's halo and ripple move with them. Steady when all is well.",
+    SwitchCard(page, false, "Moving status", "Dots and halo pulse",
+        "The status dots on the orb pulse while something needs attention, and the orb's halo and ripple move with them. Steady when all is well.",
         Field("appearance", appearance, "statusAnimations"))
+    SwitchCard(page, false, "Tooltips", "Shift shows them when off",
+        "Shows what the orb, its buttons, its status dots and Buff Watch's list do when you rest the pointer on them. Switched off, holding Shift still shows them. The help in this window is always shown.",
+        Field("appearance", appearance, "tooltips"))
 
     -- One choice moves the whole addon between layers of the interface.
-    -- The names are the game's own, tidied: a player reaching for this
-    -- setting is one who already knows what a frame strata is.
     local function Pretty(name)
         local text = name:gsub("_", " "):lower()
         return text:sub(1, 1):upper() .. text:sub(2)
     end
     local strataOptions = {}
     for i = 1, #Theme.STRATA do
-        local name = Theme.STRATA[i]
-        strataOptions[i] = { name, name == "MEDIUM" and "Medium (default)" or Pretty(name) }
+        strataOptions[i] = { Theme.STRATA[i], Pretty(Theme.STRATA[i]) }
     end
+    DropCard(page, false, "UI Strata", "The orb's layer",
+        "Which layer of the interface the orb draws on; Medium is the standard. Raise it to keep the orb above other addons, lower it to tuck it behind them. The submenus, panels and notifications sit just above it. This window and the welcome screen stay on a layer of their own.",
+        130, strataOptions, Field("appearance", appearance, "strata"))
 
-    Label(page, 0, -148, "UI Strata", 12, nil, 114)
-    Dropdown(page, 120, -144, 150, "UI Strata",
-        "Which layer of the interface the orb draws on. Raise it to keep the orb above other addons, lower it to tuck it behind them. The orb and its menu sit at the layer you pick, with the submenus, panels and the toast just above. This window and the welcome screen are not affected: they stay on their own layer so they are never buried under the orb they are setting up.",
-        strataOptions,
-        Field("appearance", appearance, "strata"))
+    Section(page, "Menu layout")
+    local presets = {}
+    for i = 1, #MB.Layout.PRESETS do
+        presets[i] = { MB.Layout.PRESETS[i][1], MB.Layout.PRESETS[i][2] }
+    end
+    -- Which arrangement makes use of which setting; the rest are dimmed.
+    local RING = { classic = true, customRadial = true, arc = true, fan = true, diamond = true }
+    local function For(applies, why)
+        return function(card)
+            Depends(card, function() return applies(MB.db.radial.preset) end, why)
+        end
+    end
+    local Ringed = For(function(preset) return RING[preset] end, "Only arrangements that sit around the orb keep a distance; the others have gaps.")
+    local Shaped = For(function(preset) return preset ~= "classic" end, "Classic Radial is always round.")
+    local Across = For(function(preset) return preset ~= "classic" and preset ~= "vertical" end, "This arrangement has no gap across.")
+    local Down = For(function(preset) return preset ~= "classic" and preset ~= "horizontal" end, "This arrangement has no gap down.")
+    local Sided = For(function(preset) return preset == "horizontal" or preset == "vertical" or preset == "sidePanel" end, "Only the toolbars and the side panel run one way.")
+    local Gridded = For(function(preset) return preset == "grid" end, "Only the Compact Grid has columns.")
 
-    Checkbox(page, 0, -180, "Tooltips",
-        "Shows what the orb, its buttons, its status lights and Buff Watch's list do when you rest the pointer on them. Switched off, holding Shift still shows them. The help in this window is always shown.",
-        Field("appearance", appearance, "tooltips"))
-
-    Header(page, -218, "Menu Layout")
-
-    Label(page, 0, -252, "Arrangement", 12, nil, 114)
-    Dropdown(page, 120, -248, 170, "Arrangement", ARRANGEMENT_HELP,
-        PresetOptions(), RadialField("preset"))
-
-    Label(page, 0, -282, "Button shape", 12, nil, 114)
-    Dropdown(page, 120, -278, 110, "Button shape", SHAPE_HELP,
-        SHAPE_OPTIONS, RadialField("buttonShape"))
-
-    Label(page, 0, -312, "Opens towards", 12, nil, 114)
-    Dropdown(page, 120, -308, 110, "Opens towards",
-        "Which way a toolbar or side panel runs from the orb. Arrangements that sit around the orb ignore this.",
-        { { "down", "Down" }, { "up", "Up" }, { "right", "Right" }, { "left", "Left" } },
-        RadialField("direction"))
-
-    Slider(page, 0, -344, 200, "Gap across", "Space between buttons side to side. On the arrangements that sit around the orb it widens the ring across.", 0, 40, 1, whole,
-        RadialField("gapX"))
-    Slider(page, COLUMN, -344, 200, "Gap down", "Space between rows. On the arrangements that sit around the orb it widens the ring downwards, so the two together can make it oval.", 0, 40, 1, whole,
-        RadialField("gapY"))
-    Slider(page, 0, -390, 200, "Grid columns", "How many across the Compact Grid uses.", 1, 6, 1, whole,
-        RadialField("columns"))
-
-    Note(page, -436, "Classic Radial keeps its own radius and button size on the Radial Menu page, and stays round whatever shape is set here. The other arrangements take the button size from that page and the gaps from this one; a single row or column has only the one gap to give. Near a screen edge an arrangement is mirrored onto whichever side has room.")
+    DropCard(page, true, "Arrangement", "How the buttons sit around the orb",
+        "Classic Radial is the original circle. Near a screen edge an arrangement is mirrored onto whichever side has room.",
+        170, presets, RadialField("preset"))
+    SliderCard(page, "Size of everything", "Scales the orb, the menu and the small panels together.", 0.6, 1.6, 0.05, percent,
+        Field("general", function() return MB.db.general end, "uiScale"))
+    SliderCard(page, "Button size", "Size of the buttons around the orb.", 28, 56, 2, whole,
+        RadialField("buttonSize"))
+    Ringed(SliderCard(page, "Distance from the orb", "How far from the orb the buttons sit.", 50, 140, 2, whole,
+        RadialField("radius")))
+    Shaped(DropCard(page, false, "Shape", "Of buttons and orb", "Round or square buttons. The orb takes the same shape.",
+        100, { { "round", "Round" }, { "square", "Square" } }, RadialField("buttonShape")))
+    Across(SliderCard(page, "Gap across", "Space between buttons side to side. On the arrangements that sit around the orb it widens the ring across.", 0, 40, 1, whole,
+        RadialField("gapX")))
+    Down(SliderCard(page, "Gap down", "Space between rows. On the arrangements that sit around the orb it widens the ring downwards, so the two together can make it oval.", 0, 40, 1, whole,
+        RadialField("gapY")))
+    -- Only the ways the arrangement can go. The first of each is where it
+    -- goes for a stored choice that is not among them.
+    local ways = { { "right", "Right" }, { "left", "Left" } }
+    local updown = { { "down", "Down" }, { "up", "Up" } }
+    Sided(DropCard(page, false, "Opens towards", "Seen from the orb",
+        "Which way the buttons run from the orb.", 90,
+        function() return MB.db.radial.preset == "vertical" and updown or ways end, RadialField("direction")))
+    Gridded(SliderCard(page, "Grid columns", "How many across the Compact Grid uses.", 1, 6, 1, whole,
+        RadialField("columns")))
 end
 
 -------------------------------------------------------------------------------
--- Frame
+-- Window
 -------------------------------------------------------------------------------
 Refresh = function()
     if not frame or not frame:IsShown() then return end
     for i = 1, #refreshers do
         refreshers[i]()
     end
+end
+
+--- What the settings and the greeting have in common: a window that can be
+--- dragged, with its icon and name at the top and Escape to close it.
+local function CreateWindow(name, width, title, more)
+    local window = Style:Paint(CreateFrame("Frame", name, UIParent), "window")
+    window:SetWidth(width)
+    Theme:FixStrata(window)
+    window:SetClampedToScreen(true)
+    window:SetMovable(true)
+    window:EnableMouse(true)
+    window:RegisterForDrag("LeftButton")
+    window:SetScript("OnDragStart", window.StartMoving)
+    window:SetScript("OnDragStop", window.StopMovingOrSizing)
+    window:Hide()
+    tinsert(UISpecialFrames, name)
+
+    Style:Picture(window, "Interface\\Icons\\Spell_Holy_MagicalSentry", 28, "window"):SetPoint("TOPLEFT", 10, -8)
+    local text = Theme:Text(window, 15)
+    text:SetPoint("LEFT", window, "TOPLEFT", 48, -22)
+    text:SetText(title)
+    Style:TintText(text, "white")
+    if more then
+        local beside = Theme:Text(window, 11)
+        beside:SetPoint("LEFT", text, "RIGHT", 10, -1)
+        beside:SetText(more)
+        Style:TintText(beside, "dim")
+    end
+
+    local close = CreateFrame("Button", nil, window)
+    close:SetSize(26, 26)
+    close:SetPoint("TOPRIGHT", -9, -9)
+    Style:Highlight(close, 8, 0.12)
+    Style:Icon(close, "close", 14, "dim"):SetPoint("CENTER")
+    close:SetScript("OnClick", function()
+        window:Hide()
+    end)
+    return window
 end
 
 local function SelectPage(key)
@@ -1145,44 +1176,25 @@ local function SelectPage(key)
     end
     for sectionKey, button in pairs(navButtons) do
         local active = sectionKey == key
-        button.bar:SetShown(active)
-        button.fill:SetShown(active)
-        button.label:SetTextColor(Theme:Color(active and "text" or "dim"))
+        button.back:SetShown(active)
+        Style:TintText(button.label, active and "white" or "text")
+        Style:Tint(button.icon, active and "accent" or "dim")
     end
+    if frame.selected ~= key then Style:FadeIn(pages[key]) end
     frame.selected = key
 end
 
-local function CreateNavButton(sidebar, index, section)
-    local button = CreateFrame("Button", nil, sidebar)
-    button:SetSize(SIDEBAR - 12, 32)
-    button:SetPoint("TOPLEFT", 6, -8 - (index - 1) * 34)
-
-    button.fill = button:CreateTexture(nil, "BACKGROUND")
-    button.fill:SetAllPoints()
-    button.fill:SetColorTexture(Theme.colors.raised[1], Theme.colors.raised[2], Theme.colors.raised[3], 0.9)
-
-    button.bar = button:CreateTexture(nil, "ARTWORK")
-    button.bar:SetSize(2, 32)
-    button.bar:SetPoint("LEFT", 0, 0)
-    button.bar:SetTexture("Interface\\Buttons\\WHITE8X8")
-    Theme:UseAccent(button.bar, "SetVertexColor", 1)
-
-    button.icon = button:CreateTexture(nil, "ARTWORK")
-    button.icon:SetSize(20, 20)
+local function CreateNavButton(rail, index, section)
+    local button = CreateFrame("Button", nil, rail)
+    button:SetSize(RAIL - 12, 32)
+    button:SetPoint("TOPLEFT", 6, -6 - (index - 1) * 34)
+    button.back = Style:Cover(button, "BACKGROUND", 8, "chosen")
+    Style:Highlight(button, 8, 0.05)
+    button.icon = Style:Icon(button, "nav-" .. section.key, 18, "dim")
     button.icon:SetPoint("LEFT", 9, 0)
-    button.icon:SetTexture(section.icon)
-    button.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
-
-    button.label = Theme:Text(button, 12)
-    button.label:SetPoint("LEFT", button.icon, "RIGHT", 9, 0)
+    button.label = Theme:Text(button, 13)
+    button.label:SetPoint("LEFT", 36, 0)
     button.label:SetText(section.label)
-
-    local highlight = button:CreateTexture(nil, "HIGHLIGHT")
-    highlight:SetAllPoints()
-    highlight:SetTexture("Interface\\Buttons\\WHITE8X8")
-    highlight:SetBlendMode("ADD")
-    Theme:UseAccent(highlight, "SetVertexColor", 0.12)
-
     button:SetScript("OnClick", function()
         SelectPage(section.key)
     end)
@@ -1192,59 +1204,42 @@ end
 local function CreateFrameOnce()
     if frame then return end
 
-    frame = Theme:CreatePanel("MageButlerSettings", UIParent, "bg")
-    frame:SetSize(WIDTH, HEIGHT)
+    frame = CreateWindow("MageButlerSettings", WIDTH, "MageButler", "Settings")
+    frame:SetHeight(HEIGHT)
     frame:SetPoint("CENTER")
-    Theme:FixStrata(frame)
-    frame:SetClampedToScreen(true)
-    frame:SetMovable(true)
-    frame:EnableMouse(true)
-    frame:RegisterForDrag("LeftButton")
-    frame:SetScript("OnDragStart", frame.StartMoving)
-    frame:SetScript("OnDragStop", frame.StopMovingOrSizing)
     frame:SetScript("OnHide", function()
         StopCapture()
         CloseDropdown()
     end)
-    frame:Hide()
-    tinsert(UISpecialFrames, "MageButlerSettings")
+    frame:SetScript("OnShow", function(self) Style:FadeIn(self) end)
 
-    local icon = frame:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(22, 22)
-    icon:SetPoint("TOPLEFT", 12, -9)
-    icon:SetTexture("Interface\\Icons\\Spell_Holy_MagicalSentry")
-    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local rail = CreateFrame("Frame", nil, frame)
+    rail:SetPoint("TOPLEFT", 8, -TITLE)
+    rail:SetPoint("BOTTOMLEFT", 8, 8)
+    rail:SetWidth(RAIL)
+    Style:Paint(rail, "rail")
+    local version = Theme:Text(rail, 11)
+    version:SetPoint("BOTTOMLEFT", 10, 9)
+    version:SetText("Version " .. MB.version)
+    Style:TintText(version, "dim")
+    Theme:AttachTooltip(rail, "MageButler " .. MB.version, "By " .. MB.author .. ". Type /mb for commands.")
 
-    local title = Theme:Text(frame, 14)
-    title:SetPoint("LEFT", icon, "RIGHT", 9, 0)
-    title:SetText("MageButler - Settings")
-    Theme:UseAccent(title, "SetTextColor", 1)
-
-    local close = Theme:CreateButton(frame, "x", 22, 20)
-    close:SetPoint("TOPRIGHT", -9, -9)
-    close.label:SetTextColor(Theme:Color("bad"))
-    close:SetScript("OnClick", function()
-        frame:Hide()
-    end)
-
-    local sidebar = Theme:CreatePanel(nil, frame, "panel")
-    sidebar:SetPoint("TOPLEFT", 8, -TITLE)
-    sidebar:SetPoint("BOTTOMLEFT", 8, 8)
-    sidebar:SetWidth(SIDEBAR)
-
-    local content = Theme:CreatePanel(nil, frame, "panel")
-    content:SetPoint("TOPLEFT", sidebar, "TOPRIGHT", 6, 0)
-    content:SetPoint("BOTTOMRIGHT", -8, 8)
-
+    local seen = HEIGHT - TITLE - 10
     for index, section in ipairs(SECTIONS) do
-        CreateNavButton(sidebar, index, section)
+        CreateNavButton(rail, index, section)
 
-        local page = CreateFrame("Frame", nil, content)
-        page:SetPoint("TOPLEFT", 16, -14)
-        page:SetPoint("BOTTOMRIGHT", -16, 12)
-        page:Hide()
-        pages[section.key] = page
+        local scroll, page, Finish = Style:Scroll(frame, PAGE_WIDTH, CloseDropdown)
+        scroll:SetPoint("TOPLEFT", PAGE_X, -TITLE)
+        scroll:SetSize(PAGE_WIDTH, seen)
+        scroll:Hide()
+        pages[section.key] = scroll
+        Label(page, 2, -4, section.label, 17, "white")
+        page.aboutText = section.about
+        page.about = Label(page, 2, -28, section.about, 12, "dim", PAGE_WIDTH - 4)
+        Grid(page, PAGE_WIDTH, -52)
         builders[section.key](page)
+        NextRow(page)
+        Finish(-page.y, seen)
     end
 
     SelectPage("general")
@@ -1276,39 +1271,18 @@ end
 -------------------------------------------------------------------------------
 local welcome
 local welcomeChecks = {}
-local WELCOME_HEIGHT = 608
 
--- The greeting's own grid, so everything in it stands on the same few edges:
--- two columns, an indent for whatever sits under a heading, and one right
--- edge that the number boxes and the channel buttons all end on.
-local INDENT = 12               -- items under a heading
-local COLUMN_TWO = 180          -- where the right-hand column's items begin
-local BOX = 40                  -- width of a number box
-local CHANNEL = 130             -- width of a channel button
-local RIGHT_EDGE = 382          -- where the right-hand column ends
-local COLUMN_ONE_EDGE = COLUMN_TWO - 16   -- and where the left-hand one does
+--- The settings window's own refresh stops early while that is closed, so the
+--- greeting's controls keep a list of their own, read whenever it is shown.
+local function Greets(control)
+    welcomeChecks[#welcomeChecks + 1] = control.Refresh
+    return control
+end
 
-local function readinessDB() return MB.db.readiness end
-local function prepDB() return MB.db.readiness.items end
-
--- The preparation check's parts, in the order they are laid out: two columns,
--- conjured supplies down the left, reagents down the right.
--- The same parts in the greeting, in its own order and with room for the
--- reagents' full names.
-local WELCOME_PREP = {
-    { "water", "Water" }, { "runeT", "Rune of Teleportation" },
-    { "food", "Food" }, { "runeP", "Rune of Portals" },
-    { "gem", "Mana Gem" }, { "powder", "Arcane Powder" },
-    { "intellect", "Intellect" },
-}
-
---- A checkbox on the greeting. The settings panel's own refresh stops early
---- while that panel is closed, so these keep their own list and are brought
---- up to date whenever the greeting is shown.
-local function WelcomeCheck(parent, x, y, text, tooltip, get, set)
-    local check = Checkbox(parent, x, y, text, tooltip, get, set)
-    welcomeChecks[#welcomeChecks + 1] = check.Refresh
-    return check
+--- The same for a card that only has an effect at times.
+local function GreetsWhen(card, applies, why)
+    local _, show = Depends(card, applies, why)
+    welcomeChecks[#welcomeChecks + 1] = show
 end
 
 local function RefreshWelcome()
@@ -1318,211 +1292,119 @@ local function RefreshWelcome()
 end
 
 local function CreateWelcome()
-    welcome = Theme:CreatePanel("MageButlerWelcome", UIParent, "bg")
-    welcome:SetSize(416, WELCOME_HEIGHT)
-    welcome:SetPoint("CENTER", UIParent, "CENTER", 0, 60)
-    Theme:FixStrata(welcome)
-    welcome:SetClampedToScreen(true)
-    welcome:SetMovable(true)
-    welcome:EnableMouse(true)
-    welcome:RegisterForDrag("LeftButton")
-    welcome:SetScript("OnDragStart", welcome.StartMoving)
-    welcome:SetScript("OnDragStop", welcome.StopMovingOrSizing)
-    welcome:Hide()
-    tinsert(UISpecialFrames, "MageButlerWelcome")
-
+    welcome = CreateWindow("MageButlerWelcome", 460, "Welcome to MageButler")
+    welcome:SetPoint("CENTER")
     -- However it is closed, it has been seen.
     welcome:SetScript("OnHide", function()
+        CloseDropdown()
         if MB.db then MB.db.general.welcomed = true end
     end)
+    welcome:SetScript("OnShow", function(self) Style:FadeIn(self) end)
 
-    local icon = welcome:CreateTexture(nil, "ARTWORK")
-    icon:SetSize(26, 26)
-    icon:SetPoint("TOPLEFT", 16, -14)
-    icon:SetTexture("Interface\\Icons\\Spell_Holy_MagicalSentry")
-    icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+    local page = CreateFrame("Frame", nil, welcome)
+    page:SetPoint("TOPLEFT", 10, -TITLE)
+    page:SetSize(440, 10)
+    Grid(page, 440, 0)
 
-    local title = Theme:Text(welcome, 15)
-    title:SetPoint("LEFT", icon, "RIGHT", 10, 0)
-    title:SetText("Welcome to MageButler")
-    Theme:UseAccent(title, "SetTextColor", 1)
+    local keys = {
+        { "Left-click", "opens the menu: portals, food and more" },
+        { "Right-click", "casts the buff your group needs" },
+        { "Middle-click", "checks if you are prepared" },
+        { "Shift + right-click", "opens the settings" },
+        { "Drag", "moves the orb" },
+    }
+    Label(page, 2, page.y - 2, "Everything starts at the orb, a little right of the middle of your screen.", 12, "text", page.w - 4)
+    page.y = page.y - 24
+    local card = Card(page, true, 16 + #keys * 19)
+    for i, its in ipairs(keys) do
+        local y = -9 - (i - 1) * 19
+        Label(card, 10, y, its[1], 12, "white", 126)
+        Label(card, 142, y, its[2], 12, "dim", 288)
+    end
 
-    local intro = Theme:Text(welcome, 12)
-    intro:SetPoint("TOPLEFT", 16, -54)
-    intro:SetWidth(384)
-    intro:SetJustifyH("LEFT")
-    intro:SetWordWrap(true)
-    intro:SetSpacing(3)
-    intro:SetText("Your orb is on screen now, a little to the right of the middle. Drag it wherever suits you.")
+    local checks, amounts = {}, {}
+    local function prep() return MB.db.readiness.items end
+    local function announce() return MB.db.announce end
 
-    local clicks = Theme:Text(welcome, 12)
-    clicks:SetPoint("TOPLEFT", intro, "BOTTOMLEFT", 0, -12)
-    clicks:SetWidth(378)
-    clicks:SetJustifyH("LEFT")
-    clicks:SetSpacing(5)
-    local accent = Theme:AccentHex()
-    clicks:SetText(
-        accent .. "Left-click|r  the radial menu\n" ..
-        accent .. "Right-click|r  cast the buff your group needs\n" ..
-        accent .. "Shift + right-click|r  these settings\n" ..
-        accent .. "Right-click water or food|r  cycle to an older rank\n" ..
-        accent .. "Shift as a trade opens|r  no water or food is given")
-
-    local closing = Theme:Text(welcome, 11)
-    closing:SetPoint("TOPLEFT", clicks, "BOTTOMLEFT", 0, -14)
-    closing:SetWidth(384)
-    closing:SetJustifyH("LEFT")
-    closing:SetWordWrap(true)
-    closing:SetSpacing(3)
-    closing:SetTextColor(Theme:Color("dim"))
-    closing:SetText("Out of the box it restocks your reagents at vendors and keeps an eye on your group's Intellect. A trade is filled with the rank of food and water the other player is high enough to eat and drink, and reagents stay untouched until you are high enough to use them.")
-
-    ---------------------------------------------------------------------------
-    -- The choices, under the greeting rather than behind a second page.
-    ---------------------------------------------------------------------------
-    local checks = {}
-
-    local choices = CreateFrame("Frame", nil, welcome)
-    choices:SetPoint("TOPLEFT", closing, "BOTTOMLEFT", 0, -16)
-    choices:SetPoint("RIGHT", welcome, "RIGHT", -16, 0)
-    choices:SetHeight(320)
-
-    checks.prep = WelcomeCheck(choices, 0, 0, "Preparation check",
+    Section(page, "What it does for you")
+    checks.prep = Greets(SwitchCard(page, false, "Check my supplies", "The lower dot on the orb",
         "Answers whether you are stocked before a dungeon or raid.",
-        Field("readiness", readinessDB, "enabled"))
-
-    -- Beside it, since both are about the orb's own small indicators.
-    checks.pipClicks = WelcomeCheck(choices, COLUMN_TWO - 12, 0, "Clickable status dots",
-        "The two small dots on the orb's right edge: the upper one shows Buff Watch, the lower one the preparation check. Ticked, clicking them opens the Buff Watch player list and the preparation checklist. Unticked, they only show their colour and a click on them counts as a click on the orb, so neither can be opened by accident. Also under General in the settings.",
-        Field("appearance", function() return MB.db.appearance end, "pipClicks"))
-
-    -- The third of the big switches, and the one a new Mage is most likely
-    -- to want a say over before the first trade window opens.
-    checks.autoTrade = WelcomeCheck(choices, 0, -24, "Fill trades automatically",
-        "When a trade window opens, offers conjured water and food for whoever you are trading: how much, by their class, is set under Settings, Trading. Hold Shift as the window opens to skip it that once.",
-        AutoTradeField())
-
-    local counts = Theme:Text(choices, 10)
-    counts:SetPoint("TOPLEFT", 0, -52)
-    counts:SetJustifyH("LEFT")
-    counts:SetTextColor(Theme:Color("dim"))
-    counts:SetText("What counts as prepared, and how much is enough")
-
-    for i = 1, #WELCOME_PREP do
-        local key, label = WELCOME_PREP[i][1], WELCOME_PREP[i][2]
-        local column = (i - 1) % 2
-        local row = math.floor((i - 1) / 2)
-        checks[key] = WelcomeCheck(choices, INDENT + column * (COLUMN_TWO - INDENT), -70 - row * 24,
-            label, PrepTip(key), Field("readiness", prepDB, key))
-    end
-
-    -- How much water and food is enough, beside their ticks: below this the
-    -- orb calls for attention. The same numbers as on the Conjuring page.
-    local function conjuringDB() return MB.db.conjuring end
-    local amounts = {}
-    local function Amount(key, row, field, name)
-        local get, set = Field("conjuring", conjuringDB, field)
-        local box = NumberBox(choices, COLUMN_ONE_EDGE - BOX, -69 - row * 24, BOX, name .. " to carry",
-            "How many " .. name:lower() .. " you want on you (20 is one full stack). Below this the orb turns yellow and starts to pulse; with none left it turns red. Untick " .. name .. " to leave it out altogether.",
-            0, 400, get, set)
-        welcomeChecks[#welcomeChecks + 1] = box.Refresh
-        amounts[key] = box
-    end
-    Amount("water", 0, "waterTarget", "Water")
-    Amount("food", 1, "foodTarget", "Food")
-
-    -- The reagents, down the right-hand column: how few is too few. The same
-    -- numbers as "Warn at" on the Reagents page.
-    for row, key in ipairs(MB.Reagents.ORDER) do
-        local function item() return MB.db.reagents.items[key] end
-        local get, set = Field("reagents", item, "warn")
-        local name = MB.Reagents:Name(key)
-        local box = NumberBox(choices, RIGHT_EDGE - BOX, -69 - (row - 1) * 24, BOX, name .. ": warn at",
-            "With this many " .. name .. " or fewer the orb turns yellow and starts to pulse; with none left it turns red. How many to restock up to is set on the Reagents page.",
-            0, 200, get, set)
-        welcomeChecks[#welcomeChecks + 1] = box.Refresh
-        amounts[key] = box
-    end
-    welcome.amounts = amounts
-
-    -- Portal announcements: whether, where, and whether /say is made at the
-    -- click. The wording itself is written on the Announcements page.
-    local function announceDB() return MB.db.announce end
-    local announcing = Theme:Text(choices, 10)
-    announcing:SetPoint("TOPLEFT", 0, -170)
-    announcing:SetJustifyH("LEFT")
-    announcing:SetTextColor(Theme:Color("dim"))
-    announcing:SetText("Announcing your portals")
-
-    checks.announce = WelcomeCheck(choices, INDENT, -188, "Announce my portals",
+        Field("readiness", function() return MB.db.readiness end, "enabled")))
+    checks.pipClicks = Greets(SwitchCard(page, false, "Clickable dots", "On the orb, for their lists",
+        "The two small dots on the orb's right edge: the upper one shows Buff Watch, the lower one the preparation check. On, clicking them opens the Buff Watch player list and the preparation checklist. Off, they only show their colour and a click on them counts as a click on the orb. Also under General in the settings.",
+        Field("appearance", function() return MB.db.appearance end, "pipClicks")))
+    checks.autoTrade = Greets(SwitchCard(page, false, "Fill trades", "Shift as it opens skips it",
+        "When a trade window opens, offers conjured water and food for whoever you are trading, in the best rank they can use. How much, by their class, is set under Settings, Trading. Hold Shift as the window opens to skip it that once.",
+        AutoTradeField()))
+    checks.announce = Greets(SwitchCard(page, false, "Announce portals", "In chat, as they open",
         "Says in chat that your portal is open. What it says is yours to write, under Settings, Announcements.",
-        Field("announce", announceDB, "enabled"))
+        Field("announce", announce, "enabled")))
 
-    -- The two places it can happen, under their own headings, each with the
-    -- channel it is said in there.
-    local channels = MB.Announce.CHANNELS
-    local function Heading(y, text)
-        local label = Theme:Text(choices, 10)
-        label:SetPoint("TOPLEFT", 0, y)
-        label:SetJustifyH("LEFT")
-        label:SetTextColor(Theme:Color("dim"))
-        label:SetText(text)
-        return label
+    -- What counts as prepared, and how much is enough: the same numbers as on
+    -- the Conjuring page and under "Warn at" on the Reagents page.
+    Section(page, "What supplies to check")
+    local ORDER = { "water", "food", "runeT", "runeP", "powder", "gem", "intellect" }
+    local names = {}
+    for i = 1, #PREP do names[PREP[i][1]] = PREP[i][2] end
+    card = Card(page, true, 30 + #ORDER * 27 + 4)
+    GreetsWhen(card, function() return MB.db.readiness.enabled end, "Check my supplies is switched off, further up.")
+    Label(card, 10, -9, "Supply", 11, "dim")
+    Label(card, 383, -9, "Counts", 11, "dim", 60):SetJustifyH("CENTER")
+    Label(card, 296, -9, "Warn at", 11, "dim", 84):SetJustifyH("CENTER")
+    local function Amount(row, key, y, title, most, tooltip, get, set)
+        amounts[key] = Greets(NumberBox(row, 48, title, tooltip, 0, most, get, set))
+        amounts[key]:SetPoint("TOPLEFT", 314, y)
     end
-    local function ChannelButton(y, key, where)
-        local get, set = Field("announce", announceDB, key)
-        local button = Dropdown(choices, RIGHT_EDGE - CHANNEL, y, CHANNEL, "Announce in",
-            "Where your portal is announced " .. where .. ". Party and raid chat only reach your group.",
-            channels, get, set)
-        welcomeChecks[#welcomeChecks + 1] = button.Refresh
-        return button
-    end
-
-    -- One block per place: its heading with the channel beside it, and a
-    -- line underneath saying how the announcement is made there.
-    local function Where(y, heading, note, key, which)
-        Heading(y, heading)
-        local line = Theme:Text(choices, 11)
-        line:SetPoint("TOPLEFT", INDENT, y - 18)
-        line:SetJustifyH("LEFT")
-        line:SetTextColor(Theme:Color("dim"))
-        line:SetText(note)
-        return ChannelButton(y - 2, key, which)
-    end
-
-    welcome.channelInstance = Where(-216, "In dungeons and raids",
-        "Said by itself as the portal opens.", "channelInstance", "inside a dungeon or raid")
-    welcome.channelWorld = Where(-262, "Out in the world",
-        "/say and /yell need a click of your own.", "channelWorld", "out in the world")
-
-    checks.atStart = WelcomeCheck(choices, INDENT, -300, "Announce as I start casting",
-        "Out in the world the game only lets an addon speak in /say or /yell at your own click. Ticked, it is said as you click the destination in MageButler's menu. Unticked, a button appears when the portal opens, for you to click.",
-        Field("announce", announceDB, "atStart"))
-
-    welcome.checks = checks
-
-    -- Sized from its own text, so a larger font or a longer line cannot push
-    -- the choices down over the buttons. It never shrinks below the designed
-    -- height, and the gaps below are the ones used above: 12, 14 and 16.
-    welcome.Resize = function()
-        local text = (intro:GetStringHeight() or 0)
-            + (clicks:GetStringHeight() or 0)
-            + (closing:GetStringHeight() or 0)
-        welcome:SetHeight(math.max(WELCOME_HEIGHT, 54 + text + 42 + 320 + 44))
+    for i, key in ipairs(ORDER) do
+        local y, name = -28 - (i - 1) * 27, names[key]
+        local row = card
+        if MB.db.reagents.items[key] then
+            local show
+            row, show = ReagentRow(card, y + 2, 27)
+            welcomeChecks[#welcomeChecks + 1] = show
+            y = -2
+        end
+        Label(row, 10, y - 5, name, 13, "white", 270)
+        checks[key] = Greets(BareSwitch(row, 396, y, name, PrepTip(key), Field("readiness", prep, key)))
+        if key == "water" or key == "food" then
+            Amount(row, key, y, name .. " to carry", 400,
+                "How many you want on you (20 is one full stack). Below this the orb turns yellow and starts to pulse; with none left it turns red.",
+                Field("conjuring", function() return MB.db.conjuring end, key .. "Target"))
+        elseif MB.db.reagents.items[key] then
+            Amount(row, key, y, name .. ": warn at", 200,
+                "With this many or fewer the orb turns yellow and starts to pulse; with none left it turns red. How many to restock up to is set on the Reagents page.",
+                Field("reagents", function() return MB.db.reagents.items[key] end, "warn"))
+        end
     end
 
-    local open = Theme:CreateButton(welcome, "Open settings", 120, 24)
-    open:SetPoint("BOTTOMRIGHT", -16, 14)
-    open:SetScript("OnClick", function()
+    Section(page, "Where portals are announced")
+    local SAYS = "Announce portals is switched off, further up."
+    local function Where(title, note, key, where)
+        local drop = DropCard(page, false, title, note,
+            "Where your portal is announced " .. where .. ". Party and raid chat only reach your group.", 90,
+            MB.Announce.CHANNELS, Field("announce", announce, key)).drop
+        GreetsWhen(drop:GetParent(), function() return MB.db.announce.enabled end, SAYS)
+        return Greets(drop)
+    end
+    welcome.channelInstance = Where("In dungeons", "And raids", "channelInstance", "inside a dungeon or raid")
+    welcome.channelWorld = Where("In the world", "Anywhere else", "channelWorld", "out in the world")
+    checks.atStart = Greets(SwitchCard(page, true, "In the world, say it as I start casting", "Off, a button to click appears when the portal opens",
+        "Out in the world the game only lets an addon speak in /say or /yell at your own click. On, it is said as you click the destination in MageButler's menu. Off, a button appears when the portal opens, for you to click.",
+        Field("announce", announce, "atStart")))
+    GreetsWhen(checks.atStart, function() return MB.db.announce.enabled end, SAYS)
+    NextRow(page)
+
+    welcome.checks, welcome.amounts = checks, amounts
+    welcome:SetHeight(TITLE - page.y + 40)
+
+    local done = PanelButton(welcome, "Done", 84, nil, function()
+        welcome:Hide()
+    end, true)
+    done:SetPoint("BOTTOMRIGHT", -10, 10)
+    PanelButton(welcome, "All settings", 104, nil, function()
         welcome:Hide()
         Settings:Open("general")
-    end)
-
-    local later = Theme:CreateButton(welcome, "Got it", 90, 24)
-    later:SetPoint("RIGHT", open, "LEFT", -8, 0)
-    later:SetScript("OnClick", function()
-        welcome:Hide()
-    end)
+    end):SetPoint("RIGHT", done, "LEFT", -GAP, 0)
 
     Settings.welcome = welcome
 end
@@ -1532,7 +1414,6 @@ end
 function Settings:ShowWelcome()
     if not MB.ready then return end
     if not welcome then CreateWelcome() end
-    welcome.Resize()
     RefreshWelcome()
     welcome:Show()
 end
@@ -1597,7 +1478,11 @@ end
 
 function Settings:OnEnable()
     Theme = MB.Theme
-    MB:On("SETTINGS_CHANGED", Refresh)
-    MB:On("SPELLS_UPDATED", Refresh)
+    local function All()
+        Refresh()
+        if welcome and welcome:IsShown() then RefreshWelcome() end
+    end
+    MB:On("SETTINGS_CHANGED", All)
+    MB:On("SPELLS_UPDATED", All)
     RegisterGameOptions()
 end

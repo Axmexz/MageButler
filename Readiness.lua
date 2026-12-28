@@ -176,7 +176,7 @@ local function UpdatePanel()
 end
 
 local function CreatePanel()
-    panel = Theme:CreatePanel("MageButlerReadiness", UIParent, "bg")
+    panel = Theme:CreatePanel("MageButlerReadiness", UIParent)
     Theme:UseStrata(panel, 1)
     panel:SetSize(240, 120)
     panel:SetClampedToScreen(true)

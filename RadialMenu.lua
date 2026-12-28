@@ -100,8 +100,8 @@ local function CreateOrb()
     orb.halo = orb:CreateTexture(nil, "BACKGROUND", nil, -1)
     orb.halo:SetTexture(MB.MEDIA .. "Glow.tga")
     orb.halo:SetBlendMode("ADD")
-    orb.halo:SetPoint("TOPLEFT", -22, 22)
-    orb.halo:SetPoint("BOTTOMRIGHT", 22, -22)
+    orb.halo:SetPoint("TOPLEFT", -14, 14)
+    orb.halo:SetPoint("BOTTOMRIGHT", 14, -14)
     orb.halo:Hide()   -- lit, coloured and set breathing by RefreshGlow, and only then
 
     -- A ring that travels outwards from the orb and fades as it goes, over
@@ -128,6 +128,8 @@ local function CreateOrb()
         orb.icon:AddMaskTexture(mask)
         orb.mask = mask
     end
+
+    Theme:LightOrb(orb)
 
     -- What shape it is now, so SetOrbShape knows the first call for a round
     -- orb has nothing to do. Without this it would add a second mask on top
@@ -250,6 +252,61 @@ end
 -------------------------------------------------------------------------------
 -- Menu frame and round buttons
 -------------------------------------------------------------------------------
+--- The line around the orb, on a full circle only.
+---
+--- Opening the menu draws it: once the buttons are in their places it runs
+--- from the top one clockwise, a light at its tip, and closes where it began.
+--- The game's own cooldown sweep does the drawing, turned around so it fills.
+--- Everything goes by the alpha of textures and never by Show or Hide of a
+--- frame, so it is fine in a fight as well.
+local LINE, LIGHT = 0.5, 0.9     -- how strong the line and the light are
+local DRAW, AFTERGLOW = 0.75, 0.45
+
+local function StopDrawing()
+    menu.drawer:SetScript("OnUpdate", nil)
+    menu.sweep:Clear()
+    menu.orbitRun:SetAlpha(0)
+    menu.orbit:SetAlpha(LINE)
+end
+
+local function ShowOrbit(on)
+    if not on then StopDrawing() end
+    menu.orbit:SetShown(on)
+end
+
+local function DrawOrbit(after)
+    if not menu.orbit:IsShown() then return end
+    StopDrawing()
+    menu.orbit:SetAlpha(0)
+    local r, g, b = Theme:Accent()
+    menu.sweep:SetSwipeColor(r, g, b, LINE)
+    local start, sweeping
+    menu.drawer:SetScript("OnUpdate", function()
+        local now = GetTime()
+        start = start or now + after     -- from the first picture on
+        local done = (now - start) / DRAW
+        if done < 0 then return end
+        if not sweeping then
+            sweeping = true
+            menu.sweep:SetCooldown(start, DRAW)
+        end
+        if done < 1 then
+            menu.orbitRun:SetRotation(-2 * math.pi * done)
+            -- Faint at first: its tail lies where nothing is drawn yet.
+            menu.orbitRun:SetAlpha(LIGHT * math.min(1, done * 2.5))
+            return
+        end
+        menu.orbit:SetAlpha(LINE)
+        menu.orbitRun:SetRotation(0)
+        local left = 1 - (now - start - DRAW) / AFTERGLOW
+        if left <= 0 then
+            StopDrawing()
+        else
+            menu.orbitRun:SetAlpha(LIGHT * left)
+        end
+    end)
+end
+
 local function CreateMenu()
     menu = CreateFrame("Frame", "MageButlerMenu", UIParent, "SecureHandlerBaseTemplate")
     Theme:UseStrata(menu, 0)
@@ -260,19 +317,25 @@ local function CreateMenu()
     menu.orbit = menu:CreateTexture(nil, "BACKGROUND")
     menu.orbit:SetTexture(MB.MEDIA .. "RingThin.tga")
     menu.orbit:SetPoint("CENTER")
-    local r, g, b = Theme:Color("border")
-    menu.orbit:SetVertexColor(r, g, b, 0.75)
+    Theme:UseAccent(menu.orbit, "SetVertexColor", LINE)
+    menu.orbitRun = menu:CreateTexture(nil, "BACKGROUND", nil, 1)
+    menu.orbitRun:SetTexture(MB.MEDIA .. "RingRun.tga")
+    menu.orbitRun:SetAllPoints(menu.orbit)
+    menu.orbitRun:SetBlendMode("ADD")
+    Theme:UseAccent(menu.orbitRun, "SetVertexColor", 0)
+    menu.sweep = CreateFrame("Cooldown", nil, menu)
+    menu.sweep:SetAllPoints(menu.orbit)
+    menu.sweep:SetFrameLevel(menu:GetFrameLevel())   -- behind the buttons
+    menu.sweep:SetSwipeTexture(MB.MEDIA .. "RingThin.tga")
+    menu.sweep:SetReverse(true)
+    menu.sweep:SetDrawEdge(false)
+    menu.sweep:SetDrawBling(false)
+    menu.sweep:SetHideCountdownNumbers(true)
+    menu.sweep.noCooldownCount = true                -- nor any other addon's
+    menu.sweep:EnableMouse(false)
+    menu.drawer = CreateFrame("Frame", nil, menu)
 
-    menu.fade = menu:CreateAnimationGroup()
-    local alpha = menu.fade:CreateAnimation("Alpha")
-    alpha:SetFromAlpha(0)
-    alpha:SetToAlpha(1)
-    alpha:SetDuration(0.14)
-    menu:HookScript("OnShow", function(self)
-        if MB.db.radial.animations then
-            self.fade:Stop()
-            self.fade:Play()
-        end
+    menu:HookScript("OnShow", function()
         -- The moment the counts are looked at: read them now, so the menu
         -- shows what is in the bags even if a bag update went missing.
         MB:RefreshInventory(false, "menu")
@@ -289,6 +352,19 @@ local function CreateMenu()
         -- policy here for the same reason.
         if not InCombatLockdown() then Radial:Layout() end
         Radial:RefreshVisuals()
+        if MB.db.radial.animations then
+            -- The menu itself does not fade: that would hide the first buttons
+            -- while they fly.
+            local place = 0
+            for _, key in ipairs(ORDER) do
+                if buttons[key]:IsShown() then
+                    place = place + 1
+                    local _, _, _, x, y = buttons[key]:GetPoint(1)
+                    Theme:PopIn(buttons[key], place, x, y)
+                end
+            end
+            DrawOrbit(Theme:PopTime(place))
+        end
         Radial:StartAutoClose()
     end)
 
@@ -354,18 +430,33 @@ local function CreateRoundButton(key, template)
     button:SetSize(40, 40)
     Theme:SkinRound(button)
 
-    button.label = Theme:Text(button, 10, "OVERLAY", "OUTLINE")
-    button.label:SetPoint("TOP", button, "BOTTOM", 0, -1)
+    button.label = Theme:Text(button, 11)
+    button.label:SetPoint("TOP", button, "BOTTOM", 0, -4)
     button.label:SetText(LABELS[key])
 
-    button.count = Theme:Text(button, 11, "OVERLAY", "OUTLINE")
-    button.count:SetPoint("BOTTOMRIGHT", 3, -1)
+    -- Counts and ranks sit on a small dark badge, so they read on any icon
+    -- without a heavy outline around the letters.
+    local function Badge()
+        local text = Theme:Text(button, 11)
+        text:SetDrawLayer("OVERLAY", 3)
+        text.badge = MB.Style:Cover(button, "OVERLAY", 6, "white", 1, 2)
+        text.badge:ClearAllPoints()
+        text.badge:SetPoint("TOPLEFT", text, "TOPLEFT", -4, 1)
+        text.badge:SetPoint("BOTTOMRIGHT", text, "BOTTOMRIGHT", 4, -1)
+        MB.Style:Release(text.badge)
+        local r, g, b = Theme:Color("ink")
+        text.badge:SetVertexColor(r, g, b, 0.92)
+        return text
+    end
+    button.count = Badge()
+    button.count:SetPoint("BOTTOMRIGHT", 1, -2)
 
     -- Which rank the button conjures, shown only while that is not the
     -- strongest: otherwise a rank stepped down to is easy to forget about.
-    button.rank = Theme:Text(button, 10, "OVERLAY", "OUTLINE")
-    button.rank:SetPoint("TOPLEFT", -2, 2)
+    button.rank = Badge()
+    button.rank:SetPoint("TOPLEFT", 0, 1)
     button.rank:Hide()
+    button.rank.badge:Hide()
 
     button:HookScript("OnEnter", function(self)
         ButtonTooltip(self)
@@ -418,8 +509,10 @@ local function SetCount(button, value, state)
         button.count:SetText(value)
         button.count:SetTextColor(Theme:StateColor(state))
         button.count:Show()
+        button.count.badge:Show()
     else
         button.count:Hide()
+        button.count.badge:Hide()
     end
 end
 
@@ -445,11 +538,7 @@ local function CreateRow(sub, index)
     row.text:SetJustifyH("LEFT")
     row.text:SetWordWrap(false)
 
-    local highlight = row:CreateTexture(nil, "HIGHLIGHT")
-    highlight:SetTexture("Interface\\Buttons\\WHITE8X8")
-    highlight:SetAllPoints()
-    highlight:SetBlendMode("ADD")
-    Theme:UseAccent(highlight, "SetVertexColor", 0.2)
+    MB.Style:Highlight(row, 6, 0.1)
 
     row:HookScript("OnEnter", function(self)
         if not self.spellID or not Theme:TooltipsAllowed() then return end
@@ -488,7 +577,7 @@ local function CreateSub(key)
     sub:SetSize(ROW_WIDTH + SUB_PAD * 2, 80)
     sub:Hide()
 
-    sub.panel = Theme:CreatePanel(nil, sub, "bg")
+    sub.panel = Theme:CreatePanel(nil, sub)
     sub.panel:SetAllPoints()
     sub.panel:SetFrameLevel(sub:GetFrameLevel() + 1)
 
@@ -497,8 +586,8 @@ local function CreateSub(key)
     sub.title:SetText(LABELS[key])
     Theme:UseAccent(sub.title, "SetTextColor", 1)
 
-    sub.reagent = Theme:Text(sub.panel, 10)
-    sub.reagent:SetPoint("TOPRIGHT", -12, -11)
+    sub.reagent = Theme:Text(sub.panel, 11)
+    sub.reagent:SetPoint("TOPRIGHT", -12, -10)
 
     sub.empty = Theme:Text(sub.panel, 11)
     sub.empty:SetPoint("TOPLEFT", 12, -(SUB_HEADER + 4))
@@ -696,8 +785,10 @@ function Radial:RefreshVisuals()
             button.rank:SetText("R" .. rank)
             button.rank:SetTextColor(Theme:Color("gold"))
             button.rank:Show()
+            button.rank.badge:Show()
         else
             button.rank:Hide()
+            button.rank.badge:Hide()
         end
     end
 
@@ -883,10 +974,10 @@ local function LayoutClassic(db, visible)
 
     local extent = (radius + size) * 2
     menu:SetSize(extent, extent)
-    -- The hairline ring sits at 124/128 of the texture's half-width. It only
+    -- The neon line sits at 112/128 of the texture's half-width. It only
     -- makes sense while the buttons really do sit on a full circle.
-    menu.orbit:SetSize(radius * 2 * 128 / 124, radius * 2 * 128 / 124)
-    menu.orbit:SetShown(count > 0 and span >= 360)
+    menu.orbit:SetSize(radius * 2 * 128 / 112, radius * 2 * 128 / 112)
+    ShowOrbit(count > 0 and span >= 360)
 
     -- Submenus open towards the middle of the screen.
     local openRight = OpenRight()
@@ -933,7 +1024,7 @@ local function LayoutEngine(db, visible)
     -- button; Layout.lua has already doubled the reach for that.
     menu:SetSize(math.max(width, ORB_SIZE), math.max(height, ORB_SIZE))
     -- The orbit ring is a circle and means nothing off the circle.
-    menu.orbit:Hide()
+    ShowOrbit(false)
 
     -- Cleared rather than left behind: these are module fields that nothing
     -- else resets, and a stale pair from the classic path would read as

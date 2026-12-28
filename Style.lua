@@ -113,11 +113,21 @@ function Style:Cover(frame, layer, radius, name, alpha, sublevel)
     return cover
 end
 
+-- The game draws a sliced picture smaller, corners and all, where it has less
+-- room than the picture is large, and then the hole in a shadow no longer fits
+-- its box. So whatever can be low gets the small one, which fits from a height
+-- of 32: picture, slice margin, then how far it reaches out at the sides, at the
+-- top and at the bottom.
+local SHADOWS = {
+    large = { "shadow", 48, 24, 19, 29 },
+    small = { "shadow-small", 28, 16, 13, 19 },
+}
+
 local KINDS = {
-    window = { "window", 12, edge = true, shadow = true, fades = true },
-    panel = { "window", 8, edge = true, shadow = true, fades = true },
-    popup = { "window", 8, edge = true, shadow = true },
-    alert = { "control", 8, edge = true, shadow = true },
+    window = { "window", 12, edge = true, shadow = "large", fades = true },
+    panel = { "window", 8, edge = true, shadow = "small", fades = true },
+    popup = { "window", 8, edge = true, shadow = "small" },
+    alert = { "control", 8, edge = true, shadow = "small" },
     rail = { "rail", 8, fades = true },
     card = { "card", 8, fades = true },
     control = { "control", 6 },
@@ -129,11 +139,13 @@ local KINDS = {
 function Style:Paint(frame, kind)
     local look = KINDS[kind]
     if look.shadow then
+        local its = SHADOWS[look.shadow]
         local shadow = frame:CreateTexture(nil, "BACKGROUND", nil, -8)
-        Slice(shadow, "shadow", 48)
-        shadow:SetPoint("TOPLEFT", -24, 19)
-        shadow:SetPoint("BOTTOMRIGHT", 24, -29)
+        Slice(shadow, its[1], its[2])
+        shadow:SetPoint("TOPLEFT", -its[3], its[4])
+        shadow:SetPoint("BOTTOMRIGHT", its[3], -its[5])
         shadow:SetVertexColor(0, 0, 0, 1)
+        frame.shadow = shadow
     end
     frame.fill = self:Cover(frame, "BACKGROUND", look[2], look[1], 1, -7)
     self:Tint(frame.fill, look[1], 1, look.fades)

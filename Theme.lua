@@ -805,6 +805,44 @@ function Theme:PopIn(object, place, x, y)
     group:Play()
 end
 
+--- The way back when the menu closes: into the orb, shrinking and fading, a
+--- little quicker than it came. `object` is hidden once it is there, so it
+--- has to be something that is not protected.
+local LEAVE, LEAVE_STAGGER = 0.2, 0.02
+function Theme:PopOut(object, place, x, y)
+    local group = object.mbLeave
+    if not group then
+        group = object:CreateAnimationGroup()
+        group.wait = group:CreateAnimation("Alpha")
+        group.wait:SetFromAlpha(1)
+        group.wait:SetToAlpha(1)
+        group.wait:SetOrder(1)
+        group.back = group:CreateAnimation("Translation")
+        group.back:SetDuration(LEAVE)
+        group.back:SetSmoothing("IN")
+        group.back:SetOrder(2)
+        local fade = group:CreateAnimation("Alpha")
+        fade:SetFromAlpha(1)
+        fade:SetToAlpha(0)
+        fade:SetStartDelay(LEAVE * 0.4)
+        fade:SetDuration(LEAVE * 0.6)
+        fade:SetOrder(2)
+        local shrink = group:CreateAnimation("Scale")
+        shrink:SetScaleFrom(1, 1)
+        shrink:SetScaleTo(0.3, 0.3)
+        shrink:SetDuration(LEAVE)
+        shrink:SetSmoothing("IN")
+        shrink:SetOrder(2)
+        group:SetScript("OnFinished", function() object:Hide() end)
+        object.mbLeave = group
+    end
+    group:Stop()
+    group.wait:SetDuration(0.001 + (place - 1) * LEAVE_STAGGER)
+    group.back:SetOffset(-(x or 0), -(y or 0))
+    object:Show()
+    group:Play()
+end
+
 --- How long it takes until that many are in their places.
 function Theme:PopTime(count)
     return POP + math.max(0, count - 1) * STAGGER

@@ -307,6 +307,77 @@ local function DrawOrbit(after)
     end)
 end
 
+-------------------------------------------------------------------------------
+-- Closing: the buttons go back into the orb
+--
+-- The menu itself is hidden at once, as it always was: its buttons are secure,
+-- often hidden by the restricted environment, and must not take a click after
+-- they are closed. What flies back are stand-ins that look the same, take no
+-- mouse and are not protected, so this works in a fight too.
+-------------------------------------------------------------------------------
+local leaving
+
+local function StandIn(key)
+    local copy = CreateFrame("Frame", nil, leaving)
+    copy:EnableMouse(false)
+    Theme:SkinRound(copy)
+    copy.label = Theme:Text(copy, 11)
+    copy.label:SetPoint("TOP", copy, "BOTTOM", 0, -4)
+    copy:Hide()
+    leaving.copies[key] = copy
+    return copy
+end
+
+local function StopLeaving()
+    if not leaving then return end
+    for _, copy in pairs(leaving.copies) do
+        copy.mbLeave:Stop()
+        copy:Hide()
+    end
+end
+
+local function FlyBack()
+    -- Hidden along with the whole interface, or the orb gone too: nothing to
+    -- fly back into.
+    if menu:IsShown() or not orb:IsVisible() then return end
+    if not MB.db.radial.animations then return end
+    if not leaving then
+        leaving = CreateFrame("Frame", "MageButlerLeaving", UIParent)
+        leaving:SetSize(1, 1)
+        leaving:SetPoint("CENTER", orb, "CENTER")
+        leaving:EnableMouse(false)
+        leaving.copies = {}
+        Theme:UseStrata(leaving, 0)
+    end
+    leaving:SetScale(menu:GetScale())
+    leaving:SetFrameLevel(menu:GetFrameLevel())
+
+    -- The last one out is the first one back.
+    local place = 0
+    for i = #ORDER, 1, -1 do
+        local key = ORDER[i]
+        local button = buttons[key]
+        if button:IsShown() then
+            place = place + 1
+            local copy = leaving.copies[key] or StandIn(key)
+            local _, _, _, x, y = button:GetPoint(1)
+            x, y = x or 0, y or 0
+            copy:SetSize(button:GetSize())
+            copy:ClearAllPoints()
+            copy:SetPoint("CENTER", leaving, "CENTER", x, y)
+            Theme:SetShape(copy, button.mbShape)
+            copy.icon:SetTexture(button.icon:GetTexture())
+            copy.icon:SetDesaturated(button.icon:IsDesaturated())
+            copy.icon:SetVertexColor(button.icon:GetVertexColor())
+            copy.ring:SetVertexColor(button.ring:GetVertexColor())
+            copy.label:SetText(button.label:GetText())
+            copy.label:SetTextColor(button.label:GetTextColor())
+            copy.label:SetShown(button.label:IsShown())
+            Theme:PopOut(copy, place, x, y)
+        end
+    end
+end
+
 local function CreateMenu()
     menu = CreateFrame("Frame", "MageButlerMenu", UIParent, "SecureHandlerBaseTemplate")
     Theme:UseStrata(menu, 0)
@@ -335,7 +406,9 @@ local function CreateMenu()
     menu.sweep:EnableMouse(false)
     menu.drawer = CreateFrame("Frame", nil, menu)
 
+    menu:HookScript("OnHide", FlyBack)
     menu:HookScript("OnShow", function()
+        StopLeaving()
         -- The moment the counts are looked at: read them now, so the menu
         -- shows what is in the bags even if a bag update went missing.
         MB:RefreshInventory(false, "menu")
